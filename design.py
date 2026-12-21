@@ -1,6 +1,5 @@
 import asyncio
 import threading
-import time
 import tkinter as tk
 from tkinter import ttk
 
@@ -9,7 +8,7 @@ from Cinder716 import (
     diagnose,
     build_report,
     Stats,
-    SERVICES,
+    SERVICES as ENGINE_SERVICES,
     DEFAULT_PORTS,
     DEFAULT_WORKERS,
     DEFAULT_DURATION,
@@ -33,20 +32,22 @@ FONT = ("Consolas", 10)
 FONT_BOLD = ("Consolas", 10, "bold")
 FONT_TITLE = ("Consolas", 16, "bold")
 
+SERVICES = [s.upper() for s in ENGINE_SERVICES]
+
 TARGET_LABELS = {
     "url": "URL :",
     "network": "Network :",
     "device": "Device :",
-    "wifi": "WiFi :",
+    "wifi": "Nom du reseau WiFi :",
 }
 
 
-class CinderDesign(tk.Tk):
+class Cinder716(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Cinder 716")
         self.configure(bg=BG)
-        self.geometry("640x600")
+        self.geometry("620x560")
 
         self.target_type = tk.StringVar(value="url")
         self.service = tk.StringVar(value="HTTP")
@@ -60,6 +61,7 @@ class CinderDesign(tk.Tk):
         self._build_tabs()
         self._on_target_type()
         self._on_escalate()
+        self.update_idletasks()
 
         icon = find_icon()
         if icon is not None and icon.suffix.lower() == ".ico":
@@ -72,42 +74,88 @@ class CinderDesign(tk.Tk):
         style = ttk.Style(self)
         style.theme_use("clam")
         style.configure("TNotebook", background=BG, borderwidth=0)
-        style.configure("TNotebook.Tab", background=PANEL2, foreground=GRAY,
-                        padding=(16, 8), font=FONT)
-        style.map("TNotebook.Tab",
-                  background=[("selected", PANEL)],
-                  foreground=[("selected", BLUE)])
+        style.configure(
+            "TNotebook.Tab",
+            background=PANEL2,
+            foreground=GRAY,
+            padding=(16, 8),
+            font=FONT,
+        )
+        style.map(
+            "TNotebook.Tab",
+            background=[("selected", PANEL)],
+            foreground=[("selected", BLUE)],
+        )
         style.configure("TFrame", background=PANEL)
         style.configure("TLabel", background=PANEL, foreground=GRAY_LIGHT, font=FONT_BOLD)
         style.configure("Dim.TLabel", background=PANEL, foreground=GRAY_DIM, font=FONT)
-        style.configure("TEntry", fieldbackground=PANEL2, foreground=GRAY_LIGHT,
-                        insertcolor=GRAY_LIGHT, borderwidth=0, font=FONT_BOLD)
-        style.configure("TCombobox", fieldbackground=PANEL2, foreground=GRAY_LIGHT,
-                        background=PANEL2, font=FONT_BOLD)
+        style.configure(
+            "TEntry",
+            fieldbackground=PANEL2,
+            foreground=GRAY_LIGHT,
+            insertcolor=GRAY_LIGHT,
+            borderwidth=0,
+            font=FONT_BOLD,
+        )
+        style.configure(
+            "TCombobox",
+            fieldbackground=PANEL2,
+            foreground=GRAY_LIGHT,
+            background=PANEL2,
+            font=FONT_BOLD,
+        )
         style.configure("TCheckbutton", background=PANEL, foreground=GRAY_LIGHT, font=FONT)
         style.map("TCheckbutton", background=[("active", PANEL)])
         style.configure("TRadiobutton", background=PANEL, foreground=GRAY, font=FONT)
         style.map("TRadiobutton", background=[("active", PANEL)])
-        style.configure("Blue.Horizontal.TProgressbar", troughcolor=PANEL2,
-                        background=BLUE, bordercolor=PANEL2, lightcolor=BLUE, darkcolor=BLUE)
-        style.configure("Exec.TButton", background=PANEL2, foreground=BLUE,
-                        bordercolor=BLUE, font=FONT_BOLD, padding=8)
+        style.configure(
+            "Blue.Horizontal.TProgressbar",
+            troughcolor=PANEL2,
+            background=BLUE,
+            bordercolor=PANEL2,
+            lightcolor=BLUE,
+            darkcolor=BLUE,
+        )
+        style.configure(
+            "Exec.TButton",
+            background=PANEL2,
+            foreground=BLUE,
+            bordercolor=BLUE,
+            font=FONT_BOLD,
+            padding=8,
+        )
         style.map("Exec.TButton", background=[("active", BLUE_DIM)])
-        style.configure("Plain.TButton", background=PANEL2, foreground=GRAY_LIGHT,
-                        bordercolor=GRAY_DIM, font=FONT_BOLD, padding=8)
+        style.configure(
+            "Plain.TButton",
+            background=PANEL2,
+            foreground=GRAY_LIGHT,
+            bordercolor=GRAY_DIM,
+            font=FONT_BOLD,
+            padding=8,
+        )
 
     def _build_header(self):
         top = tk.Frame(self, bg=BG)
         top.pack(fill="x", padx=16, pady=(16, 8))
         tk.Label(top, text="CINDER 716", bg=BG, fg=BLUE, font=FONT_TITLE).pack(side="left")
-        tk.Label(top, text="  banc de charge — cible autorisee uniquement",
-                 bg=BG, fg=GRAY_DIM, font=FONT).pack(side="left")
+        tk.Label(
+            top,
+            text="Attacking a network that you do not own is illegal.",
+            bg=BG,
+            fg=GRAY_DIM,
+            font=FONT,
+        ).pack(side="left", padx=(8, 0))
 
         banner = tk.Label(
             self,
-            text="Usage sur cible autorisee uniquement. Attaquer une machine, un reseau "
-                 "ou un service que tu ne possedes pas, ou sans mandat ecrit, est illegal.",
-            bg=PANEL2, fg=GRAY_LIGHT, font=FONT, wraplength=600, justify="left", padx=10, pady=8,
+            text="For use on an authorized target only.",
+            bg=PANEL2,
+            fg=GRAY_LIGHT,
+            font=FONT,
+            wraplength=580,
+            justify="left",
+            padx=10,
+            pady=8,
         )
         banner.pack(fill="x", padx=16, pady=(0, 10))
 
@@ -130,21 +178,32 @@ class CinderDesign(tk.Tk):
     def _build_settings(self):
         f = self.settings_tab
         ttk.Label(f, text="Target type").pack(anchor="w", pady=(0, 6))
+
         row = ttk.Frame(f)
         row.pack(anchor="w", pady=(0, 12))
-        for val, label in [("url", "URL"), ("network", "Network"),
-                           ("device", "Device"), ("wifi", "WiFi")]:
-            ttk.Radiobutton(row, text=label, value=val, variable=self.target_type,
-                            command=self._on_target_type).pack(side="left", padx=(0, 14))
+        for val, label in [("url", "URL"), ("network", "Network"), ("device", "Device"), ("wifi", "WiFi")]:
+            ttk.Radiobutton(
+                row,
+                text=label,
+                value=val,
+                variable=self.target_type,
+                command=self._on_target_type,
+            ).pack(side="left", padx=(0, 14))
 
         self.target_type_label = ttk.Label(f, text="")
         self.target_type_label.pack(anchor="w")
         self.target_type_entry = ttk.Entry(f, width=50)
 
-        ttk.Label(f, text="Service to attack").pack(anchor="w", pady=(16, 6))
-        self.service_box = ttk.Combobox(f, values=list(SERVICES), textvariable=self.service,
-                                        state="readonly", width=47)
+        ttk.Label(f, text="Service / protocole a tester").pack(anchor="w", pady=(16, 6))
+        self.service_box = ttk.Combobox(
+            f,
+            values=SERVICES,
+            textvariable=self.service,
+            state="readonly",
+            width=47,
+        )
         self.service_box.pack(anchor="w")
+        self.service_box.set(self.service.get())
 
         ttk.Label(f, text="Target:").pack(anchor="w", pady=(16, 6))
         self.target_value = ttk.Entry(f, width=50)
@@ -175,24 +234,38 @@ class CinderDesign(tk.Tk):
 
         esc_row = ttk.Frame(f)
         esc_row.pack(fill="x", pady=(16, 4))
-        ttk.Checkbutton(esc_row, text="Escalate", variable=self.escalate_on,
-                        command=self._on_escalate).pack(anchor="w")
+        ttk.Checkbutton(
+            esc_row,
+            text="Escalate",
+            variable=self.escalate_on,
+            command=self._on_escalate,
+        ).pack(anchor="w")
 
         self.esc_frame = ttk.Frame(f)
         ttk.Label(self.esc_frame, text="Start / Step / Max").pack(anchor="w", pady=(0, 6))
         esc_vals = ttk.Frame(self.esc_frame)
         esc_vals.pack(anchor="w")
+
         self.e_esc_start = ttk.Entry(esc_vals, width=14)
         self.e_esc_step = ttk.Entry(esc_vals, width=14)
         self.e_esc_max = ttk.Entry(esc_vals, width=14)
-        for e, ph in [(self.e_esc_start, "100"), (self.e_esc_step, "1000"), (self.e_esc_max, "50000")]:
-            e.insert(0, ph)
-            e.pack(side="left", padx=(0, 8))
+
+        for entry, placeholder in [
+            (self.e_esc_start, "50"),
+            (self.e_esc_step, "100"),
+            (self.e_esc_max, "50000"),
+        ]:
+            entry.pack(side="left", padx=(0, 8))
+            entry.insert(0, placeholder)
 
         btn_row = ttk.Frame(f)
         btn_row.pack(anchor="w", pady=(18, 0))
-        ttk.Button(btn_row, text="Enregistrer les modifications", style="Plain.TButton",
-                   command=self._save_load).pack(side="left")
+        ttk.Button(
+            btn_row,
+            text="Enregistrer les modifications",
+            style="Plain.TButton",
+            command=self._save_load,
+        ).pack(side="left")
         self.save_msg = ttk.Label(btn_row, text="", style="Dim.TLabel")
         self.save_msg.pack(side="left", padx=10)
 
@@ -218,30 +291,59 @@ class CinderDesign(tk.Tk):
         f = self.live_tab
         status_row = ttk.Frame(f)
         status_row.pack(fill="x", pady=(0, 8))
-        ttk.Label(status_row, text="status:", style="Dim.TLabel").pack(side="left")
-        self.status_label = ttk.Label(status_row, text=" idle", foreground=BLUE,
-                                      background=PANEL, font=FONT_BOLD)
+        ttk.Label(status_row, text="status: ", style="Dim.TLabel").pack(side="left")
+        self.status_label = ttk.Label(
+            status_row,
+            text="idle",
+            foreground=BLUE,
+            background=PANEL,
+            font=FONT_BOLD,
+        )
         self.status_label.pack(side="left")
 
-        self.err_label = tk.Label(f, text="", bg="#0d1626", fg=BLUE, font=FONT,
-                                  justify="left", anchor="w", wraplength=580, padx=10, pady=8)
+        self.err_label = tk.Label(
+            f,
+            text="",
+            bg="#0d1626",
+            fg=BLUE,
+            font=FONT,
+            justify="left",
+            anchor="w",
+            wraplength=560,
+            padx=10,
+            pady=8,
+        )
 
-        self.progress = ttk.Progressbar(f, style="Blue.Horizontal.TProgressbar",
-                                        maximum=100, value=0)
+        self.progress = ttk.Progressbar(
+            f,
+            style="Blue.Horizontal.TProgressbar",
+            maximum=100,
+            value=0,
+        )
         self.progress.pack(fill="x", pady=(0, 10))
 
-        self.console = tk.Text(f, height=15, bg="#0d0d0d", fg=GRAY, font=("Consolas", 9),
-                               insertbackground=GRAY, bd=0, wrap="word")
+        self.console = tk.Text(
+            f,
+            height=14,
+            bg="#0d0d0d",
+            fg=GRAY,
+            font=("Consolas", 9),
+            insertbackground=GRAY,
+            bd=0,
+            wrap="word",
+        )
         self.console.pack(fill="both", expand=True, pady=(0, 10))
         self.console.config(state="disabled")
 
         btn_row = ttk.Frame(f)
         btn_row.pack(anchor="w")
-        self.btn_execute = ttk.Button(btn_row, text="Execute", style="Exec.TButton",
-                                      command=self._on_execute)
+        self.btn_execute = ttk.Button(
+            btn_row, text="Execute", style="Exec.TButton", command=self._on_execute
+        )
         self.btn_execute.pack(side="left")
-        self.btn_cancel = ttk.Button(btn_row, text="Annuler", style="Exec.TButton",
-                                     command=self._on_cancel)
+        self.btn_cancel = ttk.Button(
+            btn_row, text="Annuler", style="Exec.TButton", command=self._on_cancel
+        )
 
     def _log(self, text):
         self.console.config(state="normal")
@@ -257,13 +359,20 @@ class CinderDesign(tk.Tk):
             missing.append("Target (Settings)")
         if not self.service.get():
             missing.append("Service to attack (Settings)")
-        for label, entry in [("Workers", self.e_workers), ("Requests", self.e_requests),
-                             ("Attempts", self.e_attempts), ("Duration", self.e_duration)]:
+        for label, entry in [
+            ("Workers", self.e_workers),
+            ("Requests", self.e_requests),
+            ("Attempts", self.e_attempts),
+            ("Duration", self.e_duration),
+        ]:
             if not entry.get().strip():
                 missing.append(f"{label} (Load)")
         if self.escalate_on.get():
-            for label, entry in [("Start", self.e_esc_start), ("Step", self.e_esc_step),
-                                 ("Max", self.e_esc_max)]:
+            for label, entry in [
+                ("Start", self.e_esc_start),
+                ("Step", self.e_esc_step),
+                ("Max", self.e_esc_max),
+            ]:
                 if not entry.get().strip():
                     missing.append(f"Escalate — {label}")
         return missing
@@ -290,7 +399,7 @@ class CinderDesign(tk.Tk):
         self.err_label.pack_forget()
 
         service = self.service.get().strip().lower()
-        if service not in SERVICES:
+        if service not in ENGINE_SERVICES:
             self._log(f"[error] unknown service {service!r}")
             return
 
@@ -312,7 +421,9 @@ class CinderDesign(tk.Tk):
             return
 
         if total * attempts > MAX_TOTAL_HARD:
-            self._log(f"[error] total across attempts ({total * attempts}) exceeds {MAX_TOTAL_HARD}")
+            self._log(
+                f"[error] total across attempts ({total * attempts}) exceeds {MAX_TOTAL_HARD}"
+            )
             return
 
         escalate = self.escalate_on.get()
@@ -336,7 +447,7 @@ class CinderDesign(tk.Tk):
         self.console.delete("1.0", "end")
         self.console.config(state="disabled")
         self.progress["value"] = 0
-        self.status_label.config(text=" running")
+        self.status_label.config(text="running")
         self.btn_execute.pack_forget()
         self.btn_cancel.pack(side="left")
 
@@ -345,8 +456,10 @@ class CinderDesign(tk.Tk):
         self.last_report = None
 
         self._log(f"[start] service={service} target={target} port={port}")
-        self._log(f"[start] url={url} requests={total} attempts={attempts} "
-                  f"duration={duration} workers={workers} escalate={escalate}")
+        self._log(
+            f"[start] url={url} requests={total} attempts={attempts} "
+            f"duration={duration} workers={workers} escalate={escalate}"
+        )
 
         threading.Thread(
             target=self._run_worker,
@@ -436,7 +549,7 @@ class CinderDesign(tk.Tk):
     def _on_finish(self, ok_flag, successes, attempts, last_report):
         self.running = False
         self.progress["value"] = 100
-        self.status_label.config(text=" finished" if ok_flag else " failed")
+        self.status_label.config(text="finished" if ok_flag else "failed")
         if last_report is not None:
             self._log(
                 f"[final] attempts={attempts} successes={successes} "
@@ -448,7 +561,7 @@ class CinderDesign(tk.Tk):
 
     def _on_error(self, msg):
         self.running = False
-        self.status_label.config(text=" error")
+        self.status_label.config(text="error")
         self._log(f"[error] {msg}")
         self._log("Failed")
         self.btn_cancel.pack_forget()
@@ -456,10 +569,10 @@ class CinderDesign(tk.Tk):
 
     def _on_cancel(self):
         self.cancel_flag = True
-        self.status_label.config(text=" cancelling")
+        self.status_label.config(text="cancelling")
         self._log("[cancel] cancellation requested — waiting for current request")
 
 
 if __name__ == "__main__":
-    app = CinderDesign()
+    app = Cinder716()
     app.mainloop()
