@@ -76,6 +76,10 @@ ICON_CANDIDATES = ("cinder.ico", "Cinder.ico", "cinder.png", "Cinder.png",
 ESCALATION_STEPS = [100, 1000, 50000, 200000, 500000]
 
 
+# ---------------------------------------------------------------------------
+# Historique
+# ---------------------------------------------------------------------------
+
 def load_history() -> List[dict]:
     if not HISTORY_FILE.exists():
         return []
@@ -119,6 +123,10 @@ def render_history(limit: int = 40) -> str:
     return "\n".join(lines)
 
 
+# ---------------------------------------------------------------------------
+# Affichage
+# ---------------------------------------------------------------------------
+
 def draw_banner() -> None:
     print(BANNER)
     print(WARNING_TEXT)
@@ -131,6 +139,10 @@ def clear_terminal() -> None:
 def p(msg: str = "") -> None:
     print(msg)
 
+
+# ---------------------------------------------------------------------------
+# Icone
+# ---------------------------------------------------------------------------
 
 def find_icon() -> Optional[Path]:
     for name in ICON_CANDIDATES:
@@ -146,6 +158,10 @@ def icon_status() -> str:
         return f"Failed: no icon found in {HERE} (looked for {', '.join(ICON_CANDIDATES)})"
     return f"Icon found: {icon}"
 
+
+# ---------------------------------------------------------------------------
+# Environnement et permissions
+# ---------------------------------------------------------------------------
 
 def check_environment() -> dict:
     info = {
@@ -196,6 +212,83 @@ def print_environment(info: dict) -> None:
     p("")
 
 
+# ---------------------------------------------------------------------------
+# Protections
+# ---------------------------------------------------------------------------
+
+def validate_target(target: str) -> Tuple[bool, str]:
+    if not target or not target.strip():
+        return False, "target is empty"
+    if len(target) > 253:
+        return False, "target too long"
+    if target.startswith("-"):
+        return False, "target cannot start with '-'"
+    if re.match(r"^\d{1,3}(\.\d{1,3}){3}$", target):
+        octets = [int(x) for x in target.split(".")]
+        if not all(0 <= o <= 255 for o in octets):
+            return False, "invalid IPv4 octet"
+        return True, "ipv4"
+    if re.match(r"^[a-zA-Z0-9]([a-zA-Z0-9\-\.]*[a-zA-Z0-9])?$", target):
+        return True, "hostname"
+    return False, "invalid target format"
+
+
+def validate_port(port: int) -> Tuple[bool, str]:
+    if not isinstance(port, int):
+        return False, "port is not an int"
+    if not (1 <= port <= 65535):
+        return False, f"port {port} out of range 1-65535"
+    return True, "ok"
+
+
+def validate_load(total: int, attempts: int, workers: int, duration: int,
+                  max_rps: int) -> Tuple[bool, str]:
+    if total < 1:
+        return False, "total must be >= 1"
+    if total > MAX_TOTAL_HARD:
+        return False, f"total {total} exceeds {MAX_TOTAL_HARD}"
+    if attempts < 1:
+        return False, "attempts must be >= 1"
+    if attempts > MAX_ATTEMPTS_HARD:
+        return False, f"attempts {attempts} exceeds {MAX_ATTEMPTS_HARD}"
+    if total * attempts > MAX_TOTAL_HARD:
+        return False, f"total x attempts ({total * attempts}) exceeds {MAX_TOTAL_HARD}"
+    if workers < 1:
+        return False, "workers must be >= 1"
+    if workers > 512:
+        return False, f"workers {workers} exceeds 512"
+    if duration < 1:
+        return False, "duration must be >= 1"
+    if duration > 3600:
+        return False, f"duration {duration} exceeds 3600"
+    if max_rps < 1:
+        return False, "max_rps must be >= 1"
+    if max_rps > MAX_RPS_HARD:
+        return False, f"max_rps {max_rps} exceeds {MAX_RPS_HARD}"
+    return True, "ok"
+
+
+def confirm_or_abort(auto_yes: bool = False) -> bool:
+    if auto_yes:
+        return True
+    p("Are You sure to launch this attack? (Y/n):")
+    while True:
+        raw = input("> ").strip().lower()
+        if not raw:
+            continue
+        if raw.startswith("y"):
+            return True
+        if raw.startswith("n"):
+            clear_terminal()
+            p("Failed")
+            return False
+        p("Invalid. y or n.")
+
+
+# ---------------------------------------------------------------------------
+# Questions terminal
+# ---------------------------------------------------------------------------
+
 def ask_service() -> str:
     p("Which service are you targeting? (ip, http, ssh, imap, dns, tcp, udp)")
     while True:
@@ -209,14 +302,8 @@ def ask_target() -> str:
     p("Which Target will you attack? (hostname or IP)")
     while True:
         raw = input("> ").strip()
-        if not raw:
-            p("Empty target.")
-            continue
-        if re.match(r"^\d{1,3}(\.\d{1,3}){3}$", raw):
-            octets = [int(x) for x in raw.split(".")]
-            if all(0 <= o <= 255 for o in octets):
-                return raw
-        if re.match(r"^[a-zA-Z0-9]([a-zA-Z0-9\-\.]*[a-zA-Z0-9])?$", raw):
+        ok, _ = validate_target(raw)
+        if ok:
             return raw
         p("Invalid. IP or hostname.")
 
@@ -241,8 +328,11 @@ def ask_port(service: str) -> int:
         raw = input("> ").strip()
         if not raw:
             return default
-        if raw.isdigit() and 1 <= int(raw) <= 65535:
-            return int(raw)
+        if raw.isdigit():
+            port = int(raw)
+            ok, _ = validate_port(port)
+            if ok:
+                return port
         p("Invalid port. 1-65535.")
 
 
@@ -252,8 +342,10 @@ def ask_total() -> int:
         raw = input("> ").strip()
         if not raw:
             return MAX_TOTAL_DEFAULT
-        if raw.isdigit() and 1 <= int(raw) <= MAX_TOTAL_HARD:
-            return int(raw)
+        if raw.isdigit():
+            n = int(raw)
+            if 1 <= n <= MAX_TOTAL_HARD:
+                return n
         p(f"Invalid. 1-{MAX_TOTAL_HARD}.")
 
 
@@ -263,8 +355,10 @@ def ask_attempts() -> int:
         raw = input("> ").strip()
         if not raw:
             return 1
-        if raw.isdigit() and 1 <= int(raw) <= MAX_ATTEMPTS_HARD:
-            return int(raw)
+        if raw.isdigit():
+            n = int(raw)
+            if 1 <= n <= MAX_ATTEMPTS_HARD:
+                return n
         p(f"Invalid. 1-{MAX_ATTEMPTS_HARD}.")
 
 
@@ -274,8 +368,10 @@ def ask_duration() -> int:
         raw = input("> ").strip()
         if not raw:
             return DEFAULT_DURATION
-        if raw.isdigit() and 1 <= int(raw) <= 3600:
-            return int(raw)
+        if raw.isdigit():
+            n = int(raw)
+            if 1 <= n <= 3600:
+                return n
         p("Invalid. 1-3600.")
 
 
@@ -285,8 +381,10 @@ def ask_workers() -> int:
         raw = input("> ").strip()
         if not raw:
             return DEFAULT_WORKERS
-        if raw.isdigit() and 1 <= int(raw) <= 512:
-            return int(raw)
+        if raw.isdigit():
+            n = int(raw)
+            if 1 <= n <= 512:
+                return n
         p("Invalid. 1-512.")
 
 
@@ -296,22 +394,11 @@ def ask_max_rps() -> int:
         raw = input("> ").strip()
         if not raw:
             return 2000
-        if raw.isdigit() and 1 <= int(raw) <= MAX_RPS_HARD:
-            return int(raw)
+        if raw.isdigit():
+            n = int(raw)
+            if 1 <= n <= MAX_RPS_HARD:
+                return n
         p(f"Invalid. 1-{MAX_RPS_HARD}.")
-
-
-def ask_sure() -> bool:
-    p("Are You sure to launch this attack? (Y/n):")
-    while True:
-        raw = input("> ").strip().lower()
-        if not raw:
-            continue
-        if raw.startswith("y"):
-            return True
-        if raw.startswith("n"):
-            return False
-        p("Invalid. y or n.")
 
 
 def ask_mode() -> str:
@@ -324,6 +411,10 @@ def ask_mode() -> str:
             return "manual"
         p("Invalid. automatic or manual.")
 
+
+# ---------------------------------------------------------------------------
+# Statistiques
+# ---------------------------------------------------------------------------
 
 @dataclass
 class Stats:
@@ -371,6 +462,10 @@ def live_line(stats: Stats, start: float) -> str:
         f"| ok: {stats.ok:>9} | err: {stats.err:>9}"
     )
 
+
+# ---------------------------------------------------------------------------
+# Workers
+# ---------------------------------------------------------------------------
 
 async def http_worker(session: aiohttp.ClientSession, url: str, stats: Stats,
                       max_rps: int, start: float, timeout: float) -> None:
@@ -508,6 +603,10 @@ async def udp_worker(host: str, port: int, stats: Stats, max_rps: int,
         stats.lat.append(time.monotonic() - t0)
 
 
+# ---------------------------------------------------------------------------
+# Sondes
+# ---------------------------------------------------------------------------
+
 async def probe_http(session: aiohttp.ClientSession, url: str, timeout: float) -> dict:
     t0 = time.monotonic()
     try:
@@ -577,6 +676,10 @@ async def run_probe(service: str, host: str, port: int, url: str,
     return {"ok": False, "err": "UnknownService"}
 
 
+# ---------------------------------------------------------------------------
+# Diagnostic
+# ---------------------------------------------------------------------------
+
 def diagnose(service: str, host: str, port: int, before: dict, after: dict,
              stats: Stats) -> dict:
     d = {"service": service, "host": host, "port": port}
@@ -622,6 +725,10 @@ def diagnose(service: str, host: str, port: int, before: dict, after: dict,
     )
     return d
 
+
+# ---------------------------------------------------------------------------
+# Orchestration
+# ---------------------------------------------------------------------------
 
 async def run_attack(service: str, host: str, port: int, url: str,
                      total: int, duration: int, workers: int, max_rps: int,
@@ -722,6 +829,10 @@ def print_errors(stats: Stats) -> None:
         p(f"  {name}: {count}")
 
 
+# ---------------------------------------------------------------------------
+# Escalade
+# ---------------------------------------------------------------------------
+
 def run_escalation(service: str, host: str, port: int, url: str,
                    duration: int, workers: int, max_rps: int,
                    timeout: float) -> Tuple[bool, List[dict]]:
@@ -748,6 +859,10 @@ def run_escalation(service: str, host: str, port: int, url: str,
     p("Target held every escalation step up to the cap.")
     return False, results
 
+
+# ---------------------------------------------------------------------------
+# Resolution des flags
+# ---------------------------------------------------------------------------
 
 def resolve_target_from_flags(a) -> Tuple[Optional[str], Optional[str],
                                           Optional[int], Optional[str]]:
@@ -786,6 +901,25 @@ def resolve_target_from_flags(a) -> Tuple[Optional[str], Optional[str],
         service = "ip"
 
     return service, target, port, url
+
+
+# ---------------------------------------------------------------------------
+# Mode terminal
+# ---------------------------------------------------------------------------
+
+def interactive_setup() -> Tuple[str, str, int, int, int, int, int, int]:
+    p("")
+    p("=== CINDER 716 — INTERACTIVE SETUP ===")
+    p("")
+    service = ask_service()
+    target = ask_target()
+    port = ask_port(service)
+    total = ask_total()
+    attempts = ask_attempts()
+    workers = ask_workers()
+    duration = ask_duration()
+    max_rps = ask_max_rps()
+    return service, target, port, total, attempts, workers, duration, max_rps
 
 
 def run_cli(argv: List[str]) -> int:
@@ -839,53 +973,73 @@ def run_cli(argv: List[str]) -> int:
         p(f"Failed: -t capped at {MAX_ATTEMPTS_HARD}.")
         return 1
 
-    service, target, port, url = resolve_target_from_flags(a)
+    no_flags = not (a.ip or a.dns or a.url or a.target or
+                    a.service or a.port or a.port_short or
+                    a.total or a.total_short)
 
-    if port is None and service is not None:
-        port = DEFAULT_PORTS.get(service, 8000)
-
-    auto_flags = bool(
-        (a.ip or a.dns or a.url or a.port_short)
-        and (a.total or a.total_short)
-    )
-
-    if a.escalate and service and target:
-        url = url or (f"http://{target}:{port}/" if service in ("ip", "http")
-                      else f"{service}://{target}:{port}")
-        duration = a.duration or DEFAULT_DURATION
-        workers = a.workers or DEFAULT_WORKERS
-        max_rps = a.max_rps or 2000
-        if not (a.yes or ask_sure()):
-            clear_terminal()
-            p("Failed")
-            return 1
-        success, _ = run_escalation(service, target, port, url, duration,
-                                    workers, max_rps, DEFAULT_TIMEOUT)
-        return 0 if success else 1
-
-    if auto_flags and a.mode is None:
-        mode = "automatic"
+    if no_flags and not a.escalate:
+        service, target, port, total, attempts, workers, duration, max_rps = interactive_setup()
+        a.attempts = attempts
     else:
-        mode = a.mode or ask_mode()
-    add_history("mode_selected", mode)
+        service, target, port, url = resolve_target_from_flags(a)
 
-    if mode == "automatic":
-        service = service or "http"
-        target = target or "127.0.0.1"
-        port = port or DEFAULT_PORTS.get(service, 8000)
-        total = a.total or a.total_short or MAX_TOTAL_DEFAULT
-        duration = a.duration or DEFAULT_DURATION
-        workers = a.workers or DEFAULT_WORKERS
-        max_rps = a.max_rps or 2000
-        p("Automatic mode: defaults applied.")
-    else:
-        service = service or ask_service()
-        target = target or ask_target()
-        port = port or ask_port(service)
-        total = a.total or a.total_short or ask_total()
-        duration = a.duration or ask_duration()
-        workers = a.workers or ask_workers()
-        max_rps = a.max_rps or ask_max_rps()
+        if port is None and service is not None:
+            port = DEFAULT_PORTS.get(service, 8000)
+
+        auto_flags = bool(
+            (a.ip or a.dns or a.url or a.port_short)
+            and (a.total or a.total_short)
+        )
+
+        if a.escalate and service and target:
+            url = url or (f"http://{target}:{port}/" if service in ("ip", "http")
+                          else f"{service}://{target}:{port}")
+            duration = a.duration or DEFAULT_DURATION
+            workers = a.workers or DEFAULT_WORKERS
+            max_rps = a.max_rps or 2000
+            if not confirm_or_abort(a.yes):
+                return 1
+            success, _ = run_escalation(service, target, port, url, duration,
+                                        workers, max_rps, DEFAULT_TIMEOUT)
+            return 0 if success else 1
+
+        if auto_flags and a.mode is None:
+            mode = "automatic"
+        else:
+            mode = a.mode or ask_mode()
+        add_history("mode_selected", mode)
+
+        if mode == "automatic":
+            service = service or "http"
+            target = target or "127.0.0.1"
+            port = port or DEFAULT_PORTS.get(service, 8000)
+            total = a.total or a.total_short or MAX_TOTAL_DEFAULT
+            duration = a.duration or DEFAULT_DURATION
+            workers = a.workers or DEFAULT_WORKERS
+            max_rps = a.max_rps or 2000
+            p("Automatic mode: defaults applied.")
+        else:
+            service = service or ask_service()
+            target = target or ask_target()
+            port = port or ask_port(service)
+            total = a.total or a.total_short or ask_total()
+            duration = a.duration or ask_duration()
+            workers = a.workers or ask_workers()
+            max_rps = a.max_rps or ask_max_rps()
+
+    # Protections finales
+    ok, why = validate_target(target)
+    if not ok:
+        p(f"Failed: {why}")
+        return 1
+    ok, why = validate_port(port)
+    if not ok:
+        p(f"Failed: {why}")
+        return 1
+    ok, why = validate_load(total, a.attempts, workers, duration, max_rps)
+    if not ok:
+        p(f"Failed: {why}")
+        return 1
 
     if not url:
         if service in ("ip", "http"):
@@ -894,10 +1048,6 @@ def run_cli(argv: List[str]) -> int:
             url = f"{service}://{target}:{port}"
 
     total_all = total * a.attempts
-    if total_all > MAX_TOTAL_HARD:
-        p(f"Failed: total across attempts ({total_all}) exceeds "
-          f"MAX_TOTAL_HARD ({MAX_TOTAL_HARD}).")
-        return 1
 
     p("")
     p(f"Service    : {service}")
@@ -914,12 +1064,11 @@ def run_cli(argv: List[str]) -> int:
                 f"{service} {target}:{port} total={total} attempts={a.attempts} "
                 f"duration={duration} workers={workers} rps={max_rps}")
 
-    if not (a.yes or auto_flags or ask_sure()):
-        clear_terminal()
-        p("Failed")
+    if not (a.yes or confirm_or_abort(a.yes)):
         add_history("cancelled_by_user", "confirmation refused")
         return 1
 
+    p("Launching...")
     successes = 0
     last_report = None
     for attempt in range(1, a.attempts + 1):
