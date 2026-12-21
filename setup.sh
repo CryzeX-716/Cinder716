@@ -111,42 +111,14 @@ if command -v xdg-user-dir >/dev/null 2>&1; then
 fi
 mkdir -p "$DESKTOP_DIR"
 
-DESKTOP_FILE="$DESKTOP_DIR/Cinder716.desktop"
-RUN_CMD="cd '$SCRIPT_DIR' && source venv/bin/activate && python3 Cinder716.py --gui; exec bash"
-
-cat > "$DESKTOP_FILE" <<EOF
-[Desktop Entry]
-Type=Application
-Name=Cinder 716
-Comment=Cinder 716 — banc de charge multi-services
-Exec=$TERM_CMD "$RUN_CMD"
-Path=$SCRIPT_DIR
-Icon=$ICON_PATH
-Terminal=false
-Categories=Network;Security;
-StartupNotify=true
-EOF
-
-chmod +x "$DESKTOP_FILE" 2>/dev/null || true
-
-if command -v gio >/dev/null 2>&1; then
-    gio set "$DESKTOP_FILE" metadata::trusted true 2>/dev/null || true
-fi
-
-APPS_DIR="${HOME}/.local/share/applications"
-mkdir -p "$APPS_DIR"
-cp -f "$DESKTOP_FILE" "$APPS_DIR/Cinder716.desktop"
-chmod +x "$APPS_DIR/Cinder716.desktop" 2>/dev/null || true
-
+DESIGN_FILE="$DESKTOP_DIR/Cinder716-Design.desktop"
 if [ -f "$SCRIPT_DIR/design.py" ]; then
-    DESIGN_FILE="$DESKTOP_DIR/Cinder716-Design.desktop"
     DESIGN_CMD="cd '$SCRIPT_DIR' && source venv/bin/activate && python3 design.py; exec bash"
-
     cat > "$DESIGN_FILE" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Cinder 716 Design
-Comment=Cinder 716 — panneau design
+Comment=Cinder 716 — panneau graphique
 Exec=$TERM_CMD "$DESIGN_CMD"
 Path=$SCRIPT_DIR
 Icon=$ICON_PATH
@@ -154,25 +126,48 @@ Terminal=false
 Categories=Network;Security;
 StartupNotify=true
 EOF
-
     chmod +x "$DESIGN_FILE" 2>/dev/null || true
     if command -v gio >/dev/null 2>&1; then
         gio set "$DESIGN_FILE" metadata::trusted true 2>/dev/null || true
     fi
-    cp -f "$DESIGN_FILE" "$APPS_DIR/Cinder716-Design.desktop"
-    chmod +x "$APPS_DIR/Cinder716-Design.desktop" 2>/dev/null || true
+    cp -f "$DESIGN_FILE" "${HOME}/.local/share/applications/Cinder716-Design.desktop"
     echo "  Design : $DESIGN_FILE"
+else
+    echo "  design.py absent — pas de .desktop design."
 fi
+
+CLI_FILE="$DESKTOP_DIR/Cinder716.desktop"
+CLI_CMD="cd '$SCRIPT_DIR' && source venv/bin/activate && python3 Cinder716.py --cli; exec bash"
+cat > "$CLI_FILE" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Cinder 716
+Comment=Cinder 716 — banc de charge, mode terminal
+Exec=$TERM_CMD "$CLI_CMD"
+Path=$SCRIPT_DIR
+Icon=$ICON_PATH
+Terminal=false
+Categories=Network;Security;
+StartupNotify=true
+EOF
+chmod +x "$CLI_FILE" 2>/dev/null || true
+if command -v gio >/dev/null 2>&1; then
+    gio set "$CLI_FILE" metadata::trusted true 2>/dev/null || true
+fi
+
+APPS_DIR="${HOME}/.local/share/applications"
+mkdir -p "$APPS_DIR"
+cp -f "$CLI_FILE" "$APPS_DIR/Cinder716.desktop"
+chmod +x "$APPS_DIR/Cinder716.desktop" 2>/dev/null || true
 
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$APPS_DIR" 2>/dev/null || true
 fi
-
 if command -v xfdesktop >/dev/null 2>&1; then
     xfdesktop --reload 2>/dev/null || true
 fi
 
-echo "  Bureau : $DESKTOP_FILE"
+echo "  Bureau : $CLI_FILE"
 echo "  Menu   : $APPS_DIR/Cinder716.desktop"
 
 echo "[8/9] Lanceur cinder716..."
@@ -227,19 +222,26 @@ if [ -f "$SCRIPT_DIR/design.py" ]; then
     echo "  design.py : syntax OK"
 fi
 
+if [ -f "$SCRIPT_DIR/test_environment.py" ]; then
+    if python3 "$SCRIPT_DIR/test_environment.py" >/dev/null 2>&1; then
+        echo "  test_environment.py : OK"
+    else
+        echo "  test_environment.py : echec (lance-le a la main pour le detail)"
+    fi
+fi
+
 echo ""
 echo "============================================================"
 echo " INSTALLATION TERMINEE"
 echo "============================================================"
 echo ""
 echo "Lancement :"
-echo "  - Bureau            : double-clic sur Cinder 716"
-echo "  - Bureau (design)   : double-clic sur Cinder 716 Design"
-echo "  - Terminal (CLI)    : cinder716 -i 127.0.0.1 -p 8000 -r 1000 --mode automatic --yes"
-echo "  - Terminal (design) : cinder716 --design"
-echo "  - Terminal (GUI)    : cinder716 --gui"
-echo "  - Verification      : python3 test_environment.py"
+echo "  - Bureau (design)  : double-clic sur Cinder 716 Design"
+echo "  - Bureau (terminal): double-clic sur Cinder 716"
+echo "  - Terminal (CLI)   : cinder716 -i 127.0.0.1 -p 8000 -r 1000 --mode automatic --yes"
+echo "  - Terminal (design): cinder716 --design"
+echo "  - Verification     : python3 test_environment.py"
 echo ""
 echo "Si le bureau affiche 'fichier non verifie' (GNOME) :"
-echo "  gio set $DESKTOP_FILE metadata::trusted true"
+echo "  gio set $CLI_FILE metadata::trusted true"
 echo ""
