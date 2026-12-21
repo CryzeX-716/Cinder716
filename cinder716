@@ -1,9 +1,21 @@
 #!/usr/bin/env bash
 # language: bash, file: cinder716
+# Lanceur terminal de Cinder 716.
+# Les flags sont libres d'ordre. Aucune question si les flags suffisent.
+
 set -e
+
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
+
 if [ -f venv/bin/activate ]; then
+    # shellcheck disable=SC1091
     source venv/bin/activate
 fi
+
+if [ ! -f Cinder716.py ]; then
+    echo "Failed: Cinder716.py introuvable dans $SCRIPT_DIR"
+    exit 1
+fi
+
 exec python3 Cinder716.py --cli "$@"
