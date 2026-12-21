@@ -1,7 +1,17 @@
+#!/usr/bin/env python3
+# language: Python 3, file: design.py
+# Cinder 716 — panneau PySide6, moteur dans Cinder716.py.
+
 import asyncio
+import sys
 import threading
-import tkinter as tk
-from tkinter import ttk
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
+    QTabWidget, QLabel, QLineEdit, QCheckBox, QComboBox, QSlider,
+    QPushButton, QTableWidget, QTableWidgetItem, QButtonGroup,
+    QRadioButton, QGroupBox, QHeaderView, QMessageBox, QTextEdit
+)
 
 from Cinder716 import (
     run_attack,
@@ -18,424 +28,431 @@ from Cinder716 import (
     find_icon,
 )
 
-BG = "#0a0a0a"
-PANEL = "#121212"
-PANEL2 = "#161616"
-LINE = "#2b2b2b"
-BLUE = "#2e7bdb"
-BLUE_DIM = "#163a66"
-GRAY = "#8c8c8c"
-GRAY_DIM = "#5e5e5e"
-GRAY_LIGHT = "#b7b7b7"
+BLACK = "#0a0a0a"
+GRAY = "#8a8a8a"
+GRAY_DARK = "#1c1c1c"
+GRAY_MID = "#2a2a2a"
+RED = "#e42031"
+RED_DIM = "#8f141f"
 
-FONT = ("Consolas", 10)
-FONT_BOLD = ("Consolas", 10, "bold")
-FONT_TITLE = ("Consolas", 16, "bold")
+STYLESHEET = f"""
+QMainWindow, QWidget {{
+    background-color: {BLACK};
+    color: {RED};
+    font-family: "Consolas", "Fira Code", monospace;
+    font-size: 11pt;
+}}
+QTabWidget::pane {{
+    border: 1px solid {GRAY_MID};
+    background-color: {BLACK};
+}}
+QTabBar::tab {{
+    background-color: {GRAY_DARK};
+    color: {GRAY};
+    padding: 8px 20px;
+    border: 1px solid {GRAY_MID};
+    border-bottom: none;
+}}
+QTabBar::tab:selected {{
+    background-color: {BLACK};
+    color: {RED};
+    border-bottom: 2px solid {RED};
+}}
+QLabel {{
+    color: {GRAY};
+    background: transparent;
+}}
+QLabel[accent="true"] {{
+    color: {RED};
+    font-weight: bold;
+}}
+QLineEdit, QComboBox, QTextEdit {{
+    background-color: {GRAY_DARK};
+    color: {RED};
+    border: 1px solid {GRAY_MID};
+    padding: 4px;
+    selection-background-color: {RED_DIM};
+}}
+QLineEdit:focus, QComboBox:focus {{
+    border: 1px solid {RED};
+}}
+QLineEdit:disabled {{
+    color: {GRAY};
+    background-color: #050505;
+}}
+QComboBox QAbstractItemView {{
+    background-color: {GRAY_DARK};
+    color: {GRAY};
+    selection-background-color: {RED_DIM};
+    selection-color: {RED};
+}}
+QCheckBox, QRadioButton {{
+    color: {GRAY};
+    spacing: 8px;
+}}
+QCheckBox:hover, QRadioButton:hover {{
+    color: {RED};
+}}
+QCheckBox::indicator, QRadioButton::indicator {{
+    width: 14px; height: 14px;
+    border: 1px solid {GRAY_MID};
+    background-color: {GRAY_DARK};
+}}
+QCheckBox::indicator:checked, QRadioButton::indicator:checked {{
+    background-color: {RED};
+    border: 1px solid {RED};
+}}
+QGroupBox {{
+    border: 1px solid {GRAY_MID};
+    margin-top: 10px;
+    color: {GRAY};
+    padding-top: 10px;
+}}
+QGroupBox::title {{
+    subcontrol-origin: margin;
+    left: 10px;
+    color: {RED};
+}}
+QPushButton {{
+    background-color: {GRAY_DARK};
+    color: {RED};
+    border: 1px solid {RED_DIM};
+    padding: 8px 18px;
+    font-weight: bold;
+}}
+QPushButton:hover {{
+    background-color: {RED_DIM};
+    color: {BLACK};
+}}
+QPushButton:pressed {{
+    background-color: {RED};
+}}
+QPushButton:disabled {{
+    color: {GRAY_MID};
+    border: 1px solid {GRAY_MID};
+}}
+QPushButton#cancelBtn {{
+    border: 1px solid {GRAY};
+    color: {GRAY};
+}}
+QPushButton#cancelBtn:hover {{
+    background-color: {GRAY};
+    color: {BLACK};
+}}
+QSlider::groove:horizontal {{
+    height: 4px;
+    background: {GRAY_MID};
+}}
+QSlider::handle:horizontal {{
+    background: {RED};
+    width: 14px;
+    margin: -6px 0;
+    border-radius: 7px;
+}}
+QTableWidget {{
+    background-color: {GRAY_DARK};
+    color: {GRAY};
+    gridline-color: {GRAY_MID};
+    border: 1px solid {GRAY_MID};
+}}
+QHeaderView::section {{
+    background-color: {GRAY_MID};
+    color: {RED};
+    padding: 4px;
+    border: none;
+}}
+QTextEdit {{
+    color: {GRAY};
+}}
+"""
 
 SERVICES = [s.upper() for s in ENGINE_SERVICES]
 
-TARGET_LABELS = {
-    "url": "URL :",
-    "network": "Network :",
-    "device": "Device :",
-    "wifi": "Nom du reseau WiFi :",
-}
 
-
-class Cinder716(tk.Tk):
+class SettingsTab(QWidget):
     def __init__(self):
         super().__init__()
-        self.title("Cinder 716")
-        self.configure(bg=BG)
-        self.geometry("620x560")
+        layout = QVBoxLayout(self)
+        layout.setSpacing(16)
 
-        self.target_type = tk.StringVar(value="url")
-        self.service = tk.StringVar(value="HTTP")
-        self.escalate_on = tk.BooleanVar(value=False)
-        self.running = False
+        type_box = QGroupBox("Target Type")
+        type_layout = QHBoxLayout()
+        self.radio_group = QButtonGroup(self)
+        self.rb_url = QRadioButton("URL")
+        self.rb_network = QRadioButton("Network")
+        self.rb_device = QRadioButton("Device")
+        self.rb_wifi = QRadioButton("Wifi")
+        for i, rb in enumerate([self.rb_url, self.rb_network, self.rb_device, self.rb_wifi]):
+            self.radio_group.addButton(rb, i)
+            type_layout.addWidget(rb)
+        type_box.setLayout(type_layout)
+        layout.addWidget(type_box)
+
+        target_row = QHBoxLayout()
+        self.target_type_label = QLabel("URL:")
+        self.target_type_label.setProperty("accent", "true")
+        self.target_value = QLineEdit()
+        self.target_value.setPlaceholderText("enter value for selected target type")
+        target_row.addWidget(self.target_type_label)
+        target_row.addWidget(self.target_value)
+        layout.addLayout(target_row)
+
+        self.rb_url.toggled.connect(lambda c: c and self._set_target_label("URL:"))
+        self.rb_network.toggled.connect(lambda c: c and self._set_target_label("Network:"))
+        self.rb_device.toggled.connect(lambda c: c and self._set_target_label("Device:"))
+        self.rb_wifi.toggled.connect(lambda c: c and self._set_target_label("Wifi SSID:"))
+        self.rb_url.setChecked(True)
+
+        service_row = QHBoxLayout()
+        service_label = QLabel("Service:")
+        service_label.setProperty("accent", "true")
+        self.service_combo = QComboBox()
+        self.service_combo.addItems(SERVICES)
+        service_row.addWidget(service_label)
+        service_row.addWidget(self.service_combo)
+        layout.addLayout(service_row)
+
+        host_row = QHBoxLayout()
+        host_label = QLabel("Target:")
+        host_label.setProperty("accent", "true")
+        self.host_field = QLineEdit()
+        self.host_field.setPlaceholderText("ip, hostname, or wifi network name")
+        host_row.addWidget(host_label)
+        host_row.addWidget(self.host_field)
+        layout.addLayout(host_row)
+
+        layout.addStretch()
+
+    def _set_target_label(self, text):
+        self.target_type_label.setText(text)
+
+    def get_config(self):
+        ttype = self.radio_group.checkedButton().text() if self.radio_group.checkedButton() else None
+        return {
+            "target_type": ttype,
+            "target_type_value": self.target_value.text().strip(),
+            "service": self.service_combo.currentText(),
+            "target": self.host_field.text().strip(),
+        }
+
+
+class LoadTab(QWidget):
+    def __init__(self):
+        super().__init__()
+        layout = QVBoxLayout(self)
+        layout.setSpacing(14)
+
+        self.workers = self._row(layout, "Workers:", "e.g. 50")
+        self.requests = self._row(layout, "Requests:", "e.g. 100")
+        self.attempts = self._row(layout, "Attempts:", "e.g. 3")
+        self.duration = self._row(layout, "Duration (s):", "e.g. 60")
+
+        esc_row = QHBoxLayout()
+        self.escalate_check = QCheckBox("Escalate")
+        esc_row.addWidget(self.escalate_check)
+        layout.addLayout(esc_row)
+
+        self.escalate_slider_box = QWidget()
+        slider_layout = QHBoxLayout(self.escalate_slider_box)
+        self.escalate_values = QLineEdit()
+        self.escalate_values.setPlaceholderText("e.g. 50,100,50000")
+        self.escalate_slider = QSlider(Qt.Horizontal)
+        self.escalate_slider.setRange(0, 100)
+        slider_layout.addWidget(QLabel("Steps:"))
+        slider_layout.addWidget(self.escalate_values)
+        slider_layout.addWidget(self.escalate_slider)
+        self.escalate_slider_box.setVisible(False)
+        layout.addWidget(self.escalate_slider_box)
+
+        self.escalate_check.toggled.connect(self.escalate_slider_box.setVisible)
+
+        self.save_btn = QPushButton("Save")
+        layout.addWidget(self.save_btn, alignment=Qt.AlignLeft)
+
+        layout.addStretch()
+
+    def _row(self, parent_layout, label_text, placeholder):
+        row = QHBoxLayout()
+        label = QLabel(label_text)
+        label.setProperty("accent", "true")
+        field = QLineEdit()
+        field.setPlaceholderText(placeholder)
+        row.addWidget(label)
+        row.addWidget(field)
+        parent_layout.addLayout(row)
+        return field
+
+    def get_config(self):
+        return {
+            "workers": self.workers.text().strip(),
+            "requests": self.requests.text().strip(),
+            "attempts": self.attempts.text().strip(),
+            "duration": self.duration.text().strip(),
+            "escalate": self.escalate_check.isChecked(),
+            "escalate_values": self.escalate_values.text().strip() if self.escalate_check.isChecked() else "",
+        }
+
+
+class LiveTab(QWidget):
+    def __init__(self):
+        super().__init__()
+        layout = QVBoxLayout(self)
+
+        self.table = QTableWidget(0, 3)
+        self.table.setHorizontalHeaderLabels(["Field", "Value", "Status"])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        layout.addWidget(self.table)
+
+        btn_row = QHBoxLayout()
+        self.execute_btn = QPushButton("Execute")
+        self.cancel_btn = QPushButton("Cancel")
+        self.cancel_btn.setObjectName("cancelBtn")
+        self.cancel_btn.setVisible(False)
+        btn_row.addWidget(self.execute_btn)
+        btn_row.addWidget(self.cancel_btn)
+        btn_row.addStretch()
+        layout.addLayout(btn_row)
+
+        self.log = QTextEdit()
+        self.log.setReadOnly(True)
+        self.log.setFixedHeight(140)
+        layout.addWidget(self.log)
+
+    def populate(self, config: dict):
+        self.table.setRowCount(0)
+        for key, value in config.items():
+            row = self.table.rowCount()
+            self.table.insertRow(row)
+            self.table.setItem(row, 0, QTableWidgetItem(str(key)))
+            self.table.setItem(row, 1, QTableWidgetItem(str(value) if value != "" else "-"))
+            self.table.setItem(row, 2, QTableWidgetItem("set" if value not in ("", None, False) else "missing"))
+
+    def set_result(self, report: dict, diag: dict):
+        self.table.setRowCount(0)
+        rows = [
+            ("sent", report.get("total_sent")),
+            ("requested", report.get("total_requested")),
+            ("ok", report.get("ok")),
+            ("err", report.get("err")),
+            ("rps", report.get("rps_actual")),
+            ("p50_ms", report.get("p50_ms")),
+            ("p95_ms", report.get("p95_ms")),
+            ("p99_ms", report.get("p99_ms")),
+            ("dos_effect", report.get("dos_effect")),
+            ("diagnostic", diag.get("cause")),
+            ("explain", diag.get("explain")),
+        ]
+        for key, value in rows:
+            row = self.table.rowCount()
+            self.table.insertRow(row)
+            self.table.setItem(row, 0, QTableWidgetItem(str(key)))
+            self.table.setItem(row, 1, QTableWidgetItem(str(value)))
+            self.table.setItem(row, 2, QTableWidgetItem(""))
+
+
+class CinderWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Cinder 716")
+        self.resize(760, 560)
+
+        self.tabs = QTabWidget()
+        self.settings_tab = SettingsTab()
+        self.load_tab = LoadTab()
+        self.live_tab = LiveTab()
+
+        self.tabs.addTab(self.settings_tab, "Settings")
+        self.tabs.addTab(self.load_tab, "Load")
+        self.tabs.addTab(self.live_tab, "Live")
+        self.setCentralWidget(self.tabs)
+
+        self.live_tab.execute_btn.clicked.connect(self.on_execute)
+        self.live_tab.cancel_btn.clicked.connect(self.on_cancel)
+
         self.cancel_flag = False
+        self.worker_thread = None
         self.last_report = None
 
-        self._style()
-        self._build_header()
-        self._build_tabs()
-        self._on_target_type()
-        self._on_escalate()
-        self.update_idletasks()
-
         icon = find_icon()
-        if icon is not None and icon.suffix.lower() == ".ico":
+        if icon is not None:
             try:
-                self.iconbitmap(str(icon))
+                from PySide6.QtGui import QIcon
+                self.setWindowIcon(QIcon(str(icon)))
             except Exception:
                 pass
 
-    def _style(self):
-        style = ttk.Style(self)
-        style.theme_use("clam")
-        style.configure("TNotebook", background=BG, borderwidth=0)
-        style.configure(
-            "TNotebook.Tab",
-            background=PANEL2,
-            foreground=GRAY,
-            padding=(16, 8),
-            font=FONT,
-        )
-        style.map(
-            "TNotebook.Tab",
-            background=[("selected", PANEL)],
-            foreground=[("selected", BLUE)],
-        )
-        style.configure("TFrame", background=PANEL)
-        style.configure("TLabel", background=PANEL, foreground=GRAY_LIGHT, font=FONT_BOLD)
-        style.configure("Dim.TLabel", background=PANEL, foreground=GRAY_DIM, font=FONT)
-        style.configure(
-            "TEntry",
-            fieldbackground=PANEL2,
-            foreground=GRAY_LIGHT,
-            insertcolor=GRAY_LIGHT,
-            borderwidth=0,
-            font=FONT_BOLD,
-        )
-        style.configure(
-            "TCombobox",
-            fieldbackground=PANEL2,
-            foreground=GRAY_LIGHT,
-            background=PANEL2,
-            font=FONT_BOLD,
-        )
-        style.configure("TCheckbutton", background=PANEL, foreground=GRAY_LIGHT, font=FONT)
-        style.map("TCheckbutton", background=[("active", PANEL)])
-        style.configure("TRadiobutton", background=PANEL, foreground=GRAY, font=FONT)
-        style.map("TRadiobutton", background=[("active", PANEL)])
-        style.configure(
-            "Blue.Horizontal.TProgressbar",
-            troughcolor=PANEL2,
-            background=BLUE,
-            bordercolor=PANEL2,
-            lightcolor=BLUE,
-            darkcolor=BLUE,
-        )
-        style.configure(
-            "Exec.TButton",
-            background=PANEL2,
-            foreground=BLUE,
-            bordercolor=BLUE,
-            font=FONT_BOLD,
-            padding=8,
-        )
-        style.map("Exec.TButton", background=[("active", BLUE_DIM)])
-        style.configure(
-            "Plain.TButton",
-            background=PANEL2,
-            foreground=GRAY_LIGHT,
-            bordercolor=GRAY_DIM,
-            font=FONT_BOLD,
-            padding=8,
-        )
+    def _gather(self):
+        cfg = {}
+        cfg.update(self.settings_tab.get_config())
+        cfg.update(self.load_tab.get_config())
+        return cfg
 
-    def _build_header(self):
-        top = tk.Frame(self, bg=BG)
-        top.pack(fill="x", padx=16, pady=(16, 8))
-        tk.Label(top, text="CINDER 716", bg=BG, fg=BLUE, font=FONT_TITLE).pack(side="left")
-        tk.Label(
-            top,
-            text="Attacking a network that you do not own is illegal.",
-            bg=BG,
-            fg=GRAY_DIM,
-            font=FONT,
-        ).pack(side="left", padx=(8, 0))
-
-        banner = tk.Label(
-            self,
-            text="For use on an authorized target only.",
-            bg=PANEL2,
-            fg=GRAY_LIGHT,
-            font=FONT,
-            wraplength=580,
-            justify="left",
-            padx=10,
-            pady=8,
-        )
-        banner.pack(fill="x", padx=16, pady=(0, 10))
-
-    def _build_tabs(self):
-        nb = ttk.Notebook(self)
-        nb.pack(fill="both", expand=True, padx=16, pady=(0, 16))
-
-        self.settings_tab = ttk.Frame(nb, padding=18)
-        self.load_tab = ttk.Frame(nb, padding=18)
-        self.live_tab = ttk.Frame(nb, padding=18)
-
-        nb.add(self.settings_tab, text="Settings")
-        nb.add(self.load_tab, text="Load")
-        nb.add(self.live_tab, text="Live")
-
-        self._build_settings()
-        self._build_load()
-        self._build_live()
-
-    def _build_settings(self):
-        f = self.settings_tab
-        ttk.Label(f, text="Target type").pack(anchor="w", pady=(0, 6))
-
-        row = ttk.Frame(f)
-        row.pack(anchor="w", pady=(0, 12))
-        for val, label in [("url", "URL"), ("network", "Network"), ("device", "Device"), ("wifi", "WiFi")]:
-            ttk.Radiobutton(
-                row,
-                text=label,
-                value=val,
-                variable=self.target_type,
-                command=self._on_target_type,
-            ).pack(side="left", padx=(0, 14))
-
-        self.target_type_label = ttk.Label(f, text="")
-        self.target_type_label.pack(anchor="w")
-        self.target_type_entry = ttk.Entry(f, width=50)
-
-        ttk.Label(f, text="Service / protocole a tester").pack(anchor="w", pady=(16, 6))
-        self.service_box = ttk.Combobox(
-            f,
-            values=SERVICES,
-            textvariable=self.service,
-            state="readonly",
-            width=47,
-        )
-        self.service_box.pack(anchor="w")
-        self.service_box.set(self.service.get())
-
-        ttk.Label(f, text="Target:").pack(anchor="w", pady=(16, 6))
-        self.target_value = ttk.Entry(f, width=50)
-        self.target_value.pack(anchor="w")
-
-    def _on_target_type(self):
-        label = TARGET_LABELS.get(self.target_type.get(), "")
-        self.target_type_label.config(text=label)
-        self.target_type_label.pack(anchor="w")
-        self.target_type_entry.pack(anchor="w", pady=(0, 4))
-
-    def _build_load(self):
-        f = self.load_tab
-        grid = ttk.Frame(f)
-        grid.pack(fill="x")
-
-        self.e_workers = self._labeled_entry(grid, "Workers", 0, 0)
-        self.e_requests = self._labeled_entry(grid, "Requests", 0, 1)
-        self.e_attempts = self._labeled_entry(grid, "Attempts", 1, 0)
-        self.e_duration = self._labeled_entry(grid, "Duration (s)", 1, 1)
-        self.e_port = self._labeled_entry(grid, "Port", 2, 0)
-
-        self.e_workers.insert(0, str(DEFAULT_WORKERS))
-        self.e_requests.insert(0, "50000")
-        self.e_attempts.insert(0, "1")
-        self.e_duration.insert(0, str(DEFAULT_DURATION))
-        self.e_port.insert(0, str(DEFAULT_PORTS.get("http", 80)))
-
-        esc_row = ttk.Frame(f)
-        esc_row.pack(fill="x", pady=(16, 4))
-        ttk.Checkbutton(
-            esc_row,
-            text="Escalate",
-            variable=self.escalate_on,
-            command=self._on_escalate,
-        ).pack(anchor="w")
-
-        self.esc_frame = ttk.Frame(f)
-        ttk.Label(self.esc_frame, text="Start / Step / Max").pack(anchor="w", pady=(0, 6))
-        esc_vals = ttk.Frame(self.esc_frame)
-        esc_vals.pack(anchor="w")
-
-        self.e_esc_start = ttk.Entry(esc_vals, width=14)
-        self.e_esc_step = ttk.Entry(esc_vals, width=14)
-        self.e_esc_max = ttk.Entry(esc_vals, width=14)
-
-        for entry, placeholder in [
-            (self.e_esc_start, "50"),
-            (self.e_esc_step, "100"),
-            (self.e_esc_max, "50000"),
-        ]:
-            entry.pack(side="left", padx=(0, 8))
-            entry.insert(0, placeholder)
-
-        btn_row = ttk.Frame(f)
-        btn_row.pack(anchor="w", pady=(18, 0))
-        ttk.Button(
-            btn_row,
-            text="Enregistrer les modifications",
-            style="Plain.TButton",
-            command=self._save_load,
-        ).pack(side="left")
-        self.save_msg = ttk.Label(btn_row, text="", style="Dim.TLabel")
-        self.save_msg.pack(side="left", padx=10)
-
-    def _labeled_entry(self, parent, label, r, c):
-        cell = ttk.Frame(parent)
-        cell.grid(row=r, column=c, sticky="w", padx=(0, 24), pady=6)
-        ttk.Label(cell, text=label).pack(anchor="w")
-        e = ttk.Entry(cell, width=20)
-        e.pack(anchor="w", pady=(4, 0))
-        return e
-
-    def _on_escalate(self):
-        if self.escalate_on.get():
-            self.esc_frame.pack(fill="x", pady=(4, 0))
-        else:
-            self.esc_frame.pack_forget()
-
-    def _save_load(self):
-        self.save_msg.config(text="enregistre")
-        self.after(1800, lambda: self.save_msg.config(text=""))
-
-    def _build_live(self):
-        f = self.live_tab
-        status_row = ttk.Frame(f)
-        status_row.pack(fill="x", pady=(0, 8))
-        ttk.Label(status_row, text="status: ", style="Dim.TLabel").pack(side="left")
-        self.status_label = ttk.Label(
-            status_row,
-            text="idle",
-            foreground=BLUE,
-            background=PANEL,
-            font=FONT_BOLD,
-        )
-        self.status_label.pack(side="left")
-
-        self.err_label = tk.Label(
-            f,
-            text="",
-            bg="#0d1626",
-            fg=BLUE,
-            font=FONT,
-            justify="left",
-            anchor="w",
-            wraplength=560,
-            padx=10,
-            pady=8,
-        )
-
-        self.progress = ttk.Progressbar(
-            f,
-            style="Blue.Horizontal.TProgressbar",
-            maximum=100,
-            value=0,
-        )
-        self.progress.pack(fill="x", pady=(0, 10))
-
-        self.console = tk.Text(
-            f,
-            height=14,
-            bg="#0d0d0d",
-            fg=GRAY,
-            font=("Consolas", 9),
-            insertbackground=GRAY,
-            bd=0,
-            wrap="word",
-        )
-        self.console.pack(fill="both", expand=True, pady=(0, 10))
-        self.console.config(state="disabled")
-
-        btn_row = ttk.Frame(f)
-        btn_row.pack(anchor="w")
-        self.btn_execute = ttk.Button(
-            btn_row, text="Execute", style="Exec.TButton", command=self._on_execute
-        )
-        self.btn_execute.pack(side="left")
-        self.btn_cancel = ttk.Button(
-            btn_row, text="Annuler", style="Exec.TButton", command=self._on_cancel
-        )
-
-    def _log(self, text):
-        self.console.config(state="normal")
-        self.console.insert("end", text + "\n")
-        self.console.see("end")
-        self.console.config(state="disabled")
-
-    def _missing_fields(self):
-        missing = []
-        if not self.target_type.get():
-            missing.append("Target type (Settings)")
-        if not self.target_value.get().strip():
-            missing.append("Target (Settings)")
-        if not self.service.get():
-            missing.append("Service to attack (Settings)")
-        for label, entry in [
-            ("Workers", self.e_workers),
-            ("Requests", self.e_requests),
-            ("Attempts", self.e_attempts),
-            ("Duration", self.e_duration),
-        ]:
-            if not entry.get().strip():
-                missing.append(f"{label} (Load)")
-        if self.escalate_on.get():
-            for label, entry in [
-                ("Start", self.e_esc_start),
-                ("Step", self.e_esc_step),
-                ("Max", self.e_esc_max),
-            ]:
-                if not entry.get().strip():
-                    missing.append(f"Escalate — {label}")
+    def _missing_fields(self, cfg):
+        required = ["target", "service", "workers", "requests", "attempts", "duration"]
+        missing = [k for k in required if not cfg.get(k)]
+        if cfg.get("escalate") and not cfg.get("escalate_values"):
+            missing.append("escalate_values")
         return missing
 
-    def _parse_int(self, entry, name, lo, hi):
-        raw = entry.get().strip()
+    def _parse_int(self, value, name, lo, hi):
         try:
-            val = int(raw)
-        except ValueError:
-            self._log(f"[error] {name} must be a number, got {raw!r}")
+            val = int(str(value).strip())
+        except (TypeError, ValueError):
+            self.live_tab.log.append(f"[error] {name} must be a number, got {value!r}")
             return None
         if not (lo <= val <= hi):
-            self._log(f"[error] {name} must be {lo}-{hi}, got {val}")
+            self.live_tab.log.append(f"[error] {name} must be {lo}-{hi}, got {val}")
             return None
         return val
 
-    def _on_execute(self):
-        missing = self._missing_fields()
+    def on_execute(self):
+        cfg = self._gather()
+        missing = self._missing_fields(cfg)
+        self.live_tab.populate(cfg)
+
         if missing:
-            text = "Informations manquantes :\n" + "\n".join(f" - {m}" for m in missing)
-            self.err_label.config(text=text)
-            self.err_label.pack(fill="x", pady=(0, 10), before=self.progress)
+            self.live_tab.log.append(f"[error] missing required field(s): {', '.join(missing)}")
+            QMessageBox.warning(self, "Cinder 716", "Missing: " + ", ".join(missing))
             return
-        self.err_label.pack_forget()
 
-        service = self.service.get().strip().lower()
+        service = cfg["service"].strip().lower()
         if service not in ENGINE_SERVICES:
-            self._log(f"[error] unknown service {service!r}")
+            self.live_tab.log.append(f"[error] unknown service {service!r}")
             return
 
-        target = self.target_value.get().strip()
-        port = self._parse_int(self.e_port, "Port", 1, 65535)
-        if port is None:
-            return
-        workers = self._parse_int(self.e_workers, "Workers", 1, 512)
+        target = cfg["target"].strip()
+        workers = self._parse_int(cfg["workers"], "Workers", 1, 512)
         if workers is None:
             return
-        total = self._parse_int(self.e_requests, "Requests", 1, MAX_TOTAL_HARD)
+        total = self._parse_int(cfg["requests"], "Requests", 1, MAX_TOTAL_HARD)
         if total is None:
             return
-        attempts = self._parse_int(self.e_attempts, "Attempts", 1, MAX_ATTEMPTS_HARD)
+        attempts = self._parse_int(cfg["attempts"], "Attempts", 1, MAX_ATTEMPTS_HARD)
         if attempts is None:
             return
-        duration = self._parse_int(self.e_duration, "Duration", 1, 3600)
+        duration = self._parse_int(cfg["duration"], "Duration", 1, 3600)
         if duration is None:
             return
 
+        port = DEFAULT_PORTS.get(service, 8000)
+
         if total * attempts > MAX_TOTAL_HARD:
-            self._log(
+            self.live_tab.log.append(
                 f"[error] total across attempts ({total * attempts}) exceeds {MAX_TOTAL_HARD}"
             )
             return
 
-        escalate = self.escalate_on.get()
-        esc_start = esc_step = esc_max = None
+        escalate = cfg.get("escalate", False)
+        esc_values = []
         if escalate:
-            esc_start = self._parse_int(self.e_esc_start, "Escalate start", 1, MAX_TOTAL_HARD)
-            esc_step = self._parse_int(self.e_esc_step, "Escalate step", 1, MAX_TOTAL_HARD)
-            esc_max = self._parse_int(self.e_esc_max, "Escalate max", 1, MAX_TOTAL_HARD)
-            if esc_start is None or esc_step is None or esc_max is None:
+            raw = cfg.get("escalate_values", "")
+            try:
+                esc_values = [int(x.strip()) for x in raw.split(",") if x.strip()]
+            except ValueError:
+                self.live_tab.log.append(f"[error] escalate_values must be comma-separated integers, got {raw!r}")
                 return
-            if esc_step <= 0 or esc_max < esc_start:
-                self._log("[error] invalid escalation bounds")
+            if not esc_values or any(v < 1 or v > MAX_TOTAL_HARD for v in esc_values):
+                self.live_tab.log.append("[error] escalate values must be between 1 and MAX_TOTAL_HARD")
                 return
 
         if service in ("ip", "http"):
@@ -443,37 +460,42 @@ class Cinder716(tk.Tk):
         else:
             url = f"{service}://{target}:{port}"
 
-        self.console.config(state="normal")
-        self.console.delete("1.0", "end")
-        self.console.config(state="disabled")
-        self.progress["value"] = 0
-        self.status_label.config(text="running")
-        self.btn_execute.pack_forget()
-        self.btn_cancel.pack(side="left")
-
         self.cancel_flag = False
-        self.running = True
-        self.last_report = None
+        self.live_tab.execute_btn.setEnabled(False)
+        self.live_tab.cancel_btn.setVisible(True)
+        self.live_tab.log.append(f"[start] service={service} target={target} port={port}")
+        self.live_tab.log.append(f"[start] url={url} requests={total} attempts={attempts} duration={duration} workers={workers}")
+        if escalate:
+            self.live_tab.log.append(f"[start] escalate steps={esc_values}")
 
-        self._log(f"[start] service={service} target={target} port={port}")
-        self._log(
-            f"[start] url={url} requests={total} attempts={attempts} "
-            f"duration={duration} workers={workers} escalate={escalate}"
-        )
-
-        threading.Thread(
+        self.worker_thread = threading.Thread(
             target=self._run_worker,
-            args=(service, target, port, url, total, attempts, duration,
-                  workers, escalate, esc_start, esc_step, esc_max),
+            args=(service, target, port, url, total, attempts, duration, workers, esc_values),
             daemon=True,
-        ).start()
+        )
+        self.worker_thread.start()
 
-    def _run_worker(self, service, target, port, url, total, attempts, duration,
-                    workers, escalate, esc_start, esc_step, esc_max):
+    def _run_worker(self, service, target, port, url, total, attempts, duration, workers, esc_values):
         try:
-            if escalate:
-                self._run_escalation(service, target, port, url, duration,
-                                     workers, esc_start, esc_step, esc_max)
+            if esc_values:
+                last_report = None
+                for idx, step in enumerate(esc_values, 1):
+                    if self.cancel_flag:
+                        break
+                    self.live_tab.log.append(f"[escalate {idx}] step={step}")
+                    stats, before, after, dur = asyncio.run(
+                        run_attack(service, target, port, url, step, duration,
+                                   workers, 2000, DEFAULT_TIMEOUT)
+                    )
+                    diag = diagnose(service, target, port, before, after, stats)
+                    report = build_report(service, target, port, url, step, stats,
+                                          before, after, dur, diag)
+                    last_report = report
+                    self._emit_report(report, diag)
+                    if report["dos_effect"]:
+                        self._emit_finish(True, last_report)
+                        return
+                self._emit_finish(False, last_report)
                 return
 
             successes = 0
@@ -481,98 +503,61 @@ class Cinder716(tk.Tk):
             for attempt in range(1, attempts + 1):
                 if self.cancel_flag:
                     break
-                self._log(f"[attempt {attempt}/{attempts}] launching {total} requests")
+                self.live_tab.log.append(f"[attempt {attempt}/{attempts}] launching {total} requests")
                 stats, before, after, dur = asyncio.run(
                     run_attack(service, target, port, url, total, duration,
                                workers, 2000, DEFAULT_TIMEOUT)
                 )
                 diag = diagnose(service, target, port, before, after, stats)
-                report = build_report(service, target, port, url, total,
-                                      stats, before, after, dur, diag)
+                report = build_report(service, target, port, url, total, stats,
+                                      before, after, dur, diag)
                 report["attempt"] = attempt
                 report["attempts_total"] = attempts
                 last_report = report
-                self.after(0, self._on_attempt_report, report, diag)
+                self._emit_report(report, diag)
                 if report["dos_effect"]:
-                    self._log(f"[dos_effect] reached at attempt {attempt}")
+                    self.live_tab.log.append(f"[dos_effect] reached at attempt {attempt}")
                     break
                 if report["total_sent"] >= total and report["ok"] > 0:
                     successes += 1
 
-            self.last_report = last_report
             ok_flag = last_report is not None and (
                 last_report["dos_effect"] or successes == attempts
             )
-            self.after(0, self._on_finish, ok_flag, successes, attempts, last_report)
+            self._emit_finish(ok_flag, last_report)
         except Exception as e:
-            self.after(0, self._on_error, f"{type(e).__name__}: {e}")
+            self.live_tab.log.append(f"[error] {type(e).__name__}: {e}")
+            self._emit_finish(False, None)
 
-    def _run_escalation(self, service, target, port, url, duration, workers,
-                        esc_start, esc_step, esc_max):
-        step = esc_start
-        idx = 1
-        last_report = None
-        while step <= esc_max and not self.cancel_flag:
-            self._log(f"[escalate {idx}] step={step}")
-            stats, before, after, dur = asyncio.run(
-                run_attack(service, target, port, url, step, duration,
-                           workers, 2000, DEFAULT_TIMEOUT)
-            )
-            diag = diagnose(service, target, port, before, after, stats)
-            report = build_report(service, target, port, url, step,
-                                  stats, before, after, dur, diag)
-            report["escalation_step"] = step
-            last_report = report
-            self.after(0, self._on_attempt_report, report, diag)
-            if report["dos_effect"]:
-                self.after(0, self._on_finish, True, 1, 1, last_report)
-                return
-            step += esc_step
-            idx += 1
-        self.after(0, self._on_finish, False, 0, idx - 1, last_report)
-
-    def _on_attempt_report(self, report, diag):
-        sent = report["total_sent"]
-        requested = report["total_requested"]
-        pct = 100.0 if requested == 0 else min(100.0, 100.0 * sent / requested)
-        self.progress["value"] = pct
-        self._log(
-            f"[result] sent={sent} ok={report['ok']} err={report['err']} "
-            f"rps={report['rps_actual']} p50={report['p50_ms']}ms "
-            f"p95={report['p95_ms']}ms p99={report['p99_ms']}ms"
+    def _emit_report(self, report, diag):
+        self.live_tab.set_result(report, diag)
+        self.live_tab.log.append(
+            f"[result] sent={report['total_sent']} ok={report['ok']} err={report['err']} "
+            f"rps={report['rps_actual']} p95={report['p95_ms']}ms"
         )
-        self._log(f"[diagnostic] {diag['cause']}: {diag['explain']}")
+        self.live_tab.log.append(f"[diagnostic] {diag['cause']}: {diag['explain']}")
         if report.get("errors"):
             for name, count in sorted(report["errors"].items(), key=lambda x: -x[1]):
-                self._log(f"  {name}: {count}")
+                self.live_tab.log.append(f"  {name}: {count}")
 
-    def _on_finish(self, ok_flag, successes, attempts, last_report):
-        self.running = False
-        self.progress["value"] = 100
-        self.status_label.config(text="finished" if ok_flag else "failed")
-        if last_report is not None:
-            self._log(
-                f"[final] attempts={attempts} successes={successes} "
-                f"dos_effect={last_report['dos_effect']}"
-            )
-        self._log("Finished" if ok_flag else "Failed")
-        self.btn_cancel.pack_forget()
-        self.btn_execute.pack(side="left")
+    def _emit_finish(self, ok_flag, last_report):
+        self.last_report = last_report
+        self.live_tab.log.append("Finished" if ok_flag else "Failed")
+        self.live_tab.execute_btn.setEnabled(True)
+        self.live_tab.cancel_btn.setVisible(False)
 
-    def _on_error(self, msg):
-        self.running = False
-        self.status_label.config(text="error")
-        self._log(f"[error] {msg}")
-        self._log("Failed")
-        self.btn_cancel.pack_forget()
-        self.btn_execute.pack(side="left")
-
-    def _on_cancel(self):
+    def on_cancel(self):
         self.cancel_flag = True
-        self.status_label.config(text="cancelling")
-        self._log("[cancel] cancellation requested — waiting for current request")
+        self.live_tab.log.append("[cancel] cancellation requested")
+
+
+def main():
+    app = QApplication(sys.argv)
+    app.setStyleSheet(STYLESHEET)
+    win = CinderWindow()
+    win.show()
+    sys.exit(app.exec())
 
 
 if __name__ == "__main__":
-    app = Cinder716()
-    app.mainloop()
+    main()
