@@ -7,6 +7,6 @@ Cible autorisée uniquement.
 
 ```bash
 git clone https://github.com/CryzeX-716/Cinder716.git
-cd cinder716
+cd Cinder716
 chmod +x setup.sh
 ./setup.sh
