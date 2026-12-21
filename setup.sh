@@ -13,9 +13,6 @@ echo " CINDER 716 — INSTALLATION"
 echo "============================================================"
 echo ""
 
-# ---------------------------------------------------------------------------
-# 1. Permissions du script lui-meme
-# ---------------------------------------------------------------------------
 if [ ! -x "$SCRIPT_DIR/setup.sh" ]; then
     if [ "$1" != "--force" ]; then
         echo "Failed: I need permission to execute it."
@@ -23,11 +20,8 @@ if [ ! -x "$SCRIPT_DIR/setup.sh" ]; then
         exit 1
     fi
 fi
-echo "[1/8] Permissions setup.sh : OK"
+echo "[1/9] Permissions setup.sh : OK"
 
-# ---------------------------------------------------------------------------
-# 2. Permission du script principal
-# ---------------------------------------------------------------------------
 if [ ! -f "$SCRIPT_DIR/Cinder716.py" ]; then
     echo "Failed: Cinder716.py introuvable."
     exit 1
@@ -35,41 +29,32 @@ fi
 if [ ! -x "$SCRIPT_DIR/Cinder716.py" ]; then
     chmod +x "$SCRIPT_DIR/Cinder716.py" 2>/dev/null || true
 fi
-echo "[2/8] Cinder716.py : OK"
+echo "[2/9] Cinder716.py : OK"
 
-# ---------------------------------------------------------------------------
-# 3. Python et module venv
-# ---------------------------------------------------------------------------
 if ! command -v python3 >/dev/null 2>&1; then
     echo "Failed: python3 introuvable."
     exit 1
 fi
 PY_VER="$(python3 --version 2>&1)"
-echo "[3/8] Python : $PY_VER"
+echo "[3/9] Python : $PY_VER"
 
 if ! python3 -c "import venv" >/dev/null 2>&1; then
     echo "Failed: module venv absent. sudo apt install -y python3-venv"
     exit 1
 fi
-echo "[3/8] Module venv : OK"
+echo "[3/9] Module venv : OK"
 
-# ---------------------------------------------------------------------------
-# 4. requirements.txt
-# ---------------------------------------------------------------------------
 if [ ! -f "$SCRIPT_DIR/requirements.txt" ]; then
     echo "Failed: requirements.txt manquant."
     exit 1
 fi
-echo "[4/8] requirements.txt : OK"
+echo "[4/9] requirements.txt : OK"
 
-# ---------------------------------------------------------------------------
-# 5. venv et dependances
-# ---------------------------------------------------------------------------
 if [ ! -d "$SCRIPT_DIR/venv" ]; then
-    echo "[5/8] Creation du venv..."
+    echo "[5/9] Creation du venv..."
     python3 -m venv "$SCRIPT_DIR/venv"
 else
-    echo "[5/8] venv deja present."
+    echo "[5/9] venv deja present."
 fi
 
 # shellcheck disable=SC1091
@@ -83,12 +68,9 @@ if ! python3 -c "import aiohttp" >/dev/null 2>&1; then
     exit 1
 fi
 AIO_VER="$(python3 -c "import aiohttp; print(aiohttp.__version__)" 2>/dev/null || echo "?")"
-echo "[5/8] aiohttp $AIO_VER : OK"
+echo "[5/9] aiohttp $AIO_VER : OK"
 
-# ---------------------------------------------------------------------------
-# 6. Icone
-# ---------------------------------------------------------------------------
-echo "[6/8] Recherche de l'icone..."
+echo "[6/9] Recherche de l'icone..."
 ICON_PATH=""
 for cand in cinder.ico Cinder.ico cinder.png Cinder.png cinder.svg Cinder.svg; do
     if [ -f "$SCRIPT_DIR/$cand" ]; then
@@ -103,10 +85,7 @@ if [ -z "$ICON_PATH" ]; then
     ICON_PATH="utilities-terminal"
 fi
 
-# ---------------------------------------------------------------------------
-# 7. Entree de bureau (GNOME + XFCE)
-# ---------------------------------------------------------------------------
-echo "[7/8] Entree de bureau..."
+echo "[7/9] Entree de bureau..."
 
 TERM_CMD=""
 if command -v gnome-terminal >/dev/null 2>&1; then
@@ -121,11 +100,18 @@ fi
 echo "  Terminal : $TERM_CMD"
 
 DESKTOP_DIR="${HOME}/Desktop"
-[ -d "$DESKTOP_DIR" ] || DESKTOP_DIR="${HOME}/Bureau"
+if [ -d "${HOME}/Bureau" ] && [ ! -d "${HOME}/Desktop" ]; then
+    DESKTOP_DIR="${HOME}/Bureau"
+fi
+if command -v xdg-user-dir >/dev/null 2>&1; then
+    XDG_DESKTOP="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
+    if [ -n "$XDG_DESKTOP" ] && [ -d "$XDG_DESKTOP" ]; then
+        DESKTOP_DIR="$XDG_DESKTOP"
+    fi
+fi
 mkdir -p "$DESKTOP_DIR"
 
 DESKTOP_FILE="$DESKTOP_DIR/Cinder716.desktop"
-
 RUN_CMD="cd '$SCRIPT_DIR' && source venv/bin/activate && python3 Cinder716.py --gui; exec bash"
 
 cat > "$DESKTOP_FILE" <<EOF
@@ -152,6 +138,32 @@ mkdir -p "$APPS_DIR"
 cp -f "$DESKTOP_FILE" "$APPS_DIR/Cinder716.desktop"
 chmod +x "$APPS_DIR/Cinder716.desktop" 2>/dev/null || true
 
+if [ -f "$SCRIPT_DIR/design.py" ]; then
+    DESIGN_FILE="$DESKTOP_DIR/Cinder716-Design.desktop"
+    DESIGN_CMD="cd '$SCRIPT_DIR' && source venv/bin/activate && python3 design.py; exec bash"
+
+    cat > "$DESIGN_FILE" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Cinder 716 Design
+Comment=Cinder 716 — panneau design
+Exec=$TERM_CMD "$DESIGN_CMD"
+Path=$SCRIPT_DIR
+Icon=$ICON_PATH
+Terminal=false
+Categories=Network;Security;
+StartupNotify=true
+EOF
+
+    chmod +x "$DESIGN_FILE" 2>/dev/null || true
+    if command -v gio >/dev/null 2>&1; then
+        gio set "$DESIGN_FILE" metadata::trusted true 2>/dev/null || true
+    fi
+    cp -f "$DESIGN_FILE" "$APPS_DIR/Cinder716-Design.desktop"
+    chmod +x "$APPS_DIR/Cinder716-Design.desktop" 2>/dev/null || true
+    echo "  Design : $DESIGN_FILE"
+fi
+
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$APPS_DIR" 2>/dev/null || true
 fi
@@ -163,10 +175,7 @@ fi
 echo "  Bureau : $DESKTOP_FILE"
 echo "  Menu   : $APPS_DIR/Cinder716.desktop"
 
-# ---------------------------------------------------------------------------
-# 8. Lanceur terminal cinder716
-# ---------------------------------------------------------------------------
-echo "[8/8] Lanceur cinder716..."
+echo "[8/9] Lanceur cinder716..."
 
 BIN_DIR="${HOME}/.local/bin"
 mkdir -p "$BIN_DIR"
@@ -201,9 +210,23 @@ case ":$PATH:" in
         ;;
 esac
 
-# ---------------------------------------------------------------------------
-# Fin
-# ---------------------------------------------------------------------------
+echo "[9/9] Verification..."
+
+cd "$SCRIPT_DIR"
+if ! python3 -c "import ast; ast.parse(open('Cinder716.py').read())" >/dev/null 2>&1; then
+    echo "  Failed: Cinder716.py ne parse pas."
+    exit 1
+fi
+echo "  Cinder716.py : syntax OK"
+
+if [ -f "$SCRIPT_DIR/design.py" ]; then
+    if ! python3 -c "import ast; ast.parse(open('design.py').read())" >/dev/null 2>&1; then
+        echo "  Failed: design.py ne parse pas."
+        exit 1
+    fi
+    echo "  design.py : syntax OK"
+fi
+
 echo ""
 echo "============================================================"
 echo " INSTALLATION TERMINEE"
@@ -211,10 +234,12 @@ echo "============================================================"
 echo ""
 echo "Lancement :"
 echo "  - Bureau            : double-clic sur Cinder 716"
-echo "  - Terminal (CLI)    : cinder716 -i 127.0.0.1 -p 8000 -r 100"
-echo "  - Terminal (GUI)    : source venv/bin/activate && python3 Cinder716.py --gui"
+echo "  - Bureau (design)   : double-clic sur Cinder 716 Design"
+echo "  - Terminal (CLI)    : cinder716 -i 127.0.0.1 -p 8000 -r 1000 --mode automatic --yes"
+echo "  - Terminal (design) : cinder716 --design"
+echo "  - Terminal (GUI)    : cinder716 --gui"
 echo "  - Verification      : python3 test_environment.py"
 echo ""
 echo "Si le bureau affiche 'fichier non verifie' (GNOME) :"
-echo "  gio set ~/Desktop/Cinder716.desktop metadata::trusted true"
+echo "  gio set $DESKTOP_FILE metadata::trusted true"
 echo ""
