@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
 # language: Python 3, file: Cinder716.py
 # Cinder 716 — banc de charge multi-services, terminal + GUI.
-# Cible autorisée uniquement. Réseau privé ou mandat écrit.
+# Cible autorisee uniquement. Reseau prive ou mandat ecrit.
 
 import argparse
 import asyncio
-import importlib
 import json
 import os
 import platform
 import re
-import shutil
 import statistics
 import sys
 import time
@@ -52,7 +50,7 @@ Cinder 716 envoie un volume massif de requetes vers une cible.
 Utiliser cet outil contre une machine, un reseau ou un service que
 tu ne possedes pas, ou pour lequel tu n'as pas de mandat ecrit,
 est illegal. En France, l'article 323-1 et suivants du code penal
-sanctionnent l'entreee au fonctionnement d'un systeme de traitement
+sanctionnent l'entrave au fonctionnement d'un systeme de traitement
 automatise de donnees. Dans la plupart des autres juridictions,
 c'est egalement une infraction penale.
 
@@ -74,6 +72,7 @@ DEFAULT_PORTS = {
 
 MAX_TOTAL_DEFAULT = 500000
 MAX_TOTAL_HARD = 20000000
+MAX_ATTEMPTS_HARD = 100
 MAX_RPS_HARD = 20000
 DEFAULT_WORKERS = 32
 DEFAULT_DURATION = 60
@@ -84,7 +83,10 @@ HERE = Path(__file__).resolve().parent
 HISTORY_FILE = HERE / "cinder716_history.json"
 REPORT_FILE = HERE / "cinder716_report.json"
 GUI_CONFIG_FILE = HERE / "cinder716_gui_config.json"
-ICON_CANDIDATES = ("cinder.ico", "Cinder.ico", "cinder.png", "Cinder.png")
+ICON_CANDIDATES = ("cinder.ico", "Cinder.ico", "cinder.png", "Cinder.png",
+                   "cinder.svg", "Cinder.svg")
+
+ESCALATION_STEPS = [100, 1000, 50000, 200000, 500000]
 
 
 # ---------------------------------------------------------------------------
@@ -254,6 +256,19 @@ def ask_target() -> str:
         p("Invalid. IP or hostname.")
 
 
+def ask_url() -> str:
+    p("Which URL will you attack? (example: http://192.168.1.28:8000/)")
+    while True:
+        raw = input("> ").strip()
+        if not raw:
+            p("Empty URL.")
+            continue
+        m = re.match(r"^(https?)://([^/:]+)(?::(\d+))?(/.*)?$", raw)
+        if m:
+            return raw
+        p("Invalid URL. Must start with http:// or https://")
+
+
 def ask_port(service: str) -> int:
     default = DEFAULT_PORTS.get(service, 8000)
     p(f"Which port? (default {default} for {service}, Enter to accept)")
@@ -275,6 +290,17 @@ def ask_total() -> int:
         if raw.isdigit() and 1 <= int(raw) <= MAX_TOTAL_HARD:
             return int(raw)
         p(f"Invalid. 1-{MAX_TOTAL_HARD}.")
+
+
+def ask_attempts() -> int:
+    p(f"How many attempts/passes? (1-{MAX_ATTEMPTS_HARD}, default 1)")
+    while True:
+        raw = input("> ").strip()
+        if not raw:
+            return 1
+        if raw.isdigit() and 1 <= int(raw) <= MAX_ATTEMPTS_HARD:
+            return int(raw)
+        p(f"Invalid. 1-{MAX_ATTEMPTS_HARD}.")
 
 
 def ask_duration() -> int:
@@ -752,11 +778,8 @@ def print_errors(stats: Stats) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Escalade (100 -> 1000 -> 50000 -> ...)
+# Escalade (100 -> 1000 -> 50000 -> 200000 -> 500000)
 # ---------------------------------------------------------------------------
-
-ESCALATION_STEPS = [100, 1000, 50000, 200000, 500000]
-
 
 def run_escalation(service: str, host: str, port: int, url: str,
                    duration: int, workers: int, max_rps: int,
@@ -786,6 +809,50 @@ def run_escalation(service: str, host: str, port: int, url: str,
 
 
 # ---------------------------------------------------------------------------
+# Resolution des flags
+# ---------------------------------------------------------------------------
+
+def resolve_target_from_flags(a) -> Tuple[Optional[str], Optional[str],
+                                          Optional[int], Optional[str]]:
+    service = a.service
+    target = a.target
+    port: Optional[int] = a.port
+    url: Optional[str] = None
+
+    if a.ip:
+        target = a.ip
+        service = service or "ip"
+    if a.dns:
+        target = a.dns
+        service = service or "dns"
+    if a.url:
+        url = a.url
+        m = re.match(r"^https?://([^/:]+)(?::(\d+))?", a.url)
+        if m:
+            target = m.group(1)
+            if m.group(2) and not port:
+                port = int(m.group(2))
+            service = service or "http"
+
+    # -p url : demander l'URL a l'utilisateur
+    if isinstance(a.port_short, str) and a.port_short.lower() == "url":
+        url = ask_url()
+        m = re.match(r"^https?://([^/:]+)(?::(\d+))?", url)
+        if m:
+            target = m.group(1)
+            if m.group(2) and not port:
+                port = int(m.group(2))
+            service = service or "http"
+    elif isinstance(a.port_short, str) and a.port_short.isdigit():
+        port = int(a.port_short)
+
+    if service is None and target is not None:
+        service = "ip"
+
+    return service, target, port, url
+
+
+# ---------------------------------------------------------------------------
 # Interface graphique
 # ---------------------------------------------------------------------------
 
@@ -804,7 +871,7 @@ def launch_gui() -> int:
         return 1
 
     root.title("Cinder 716")
-    root.geometry("920x780")
+    root.geometry("920x800")
     root.configure(bg="#0d1117")
 
     icon = find_icon()
@@ -894,21 +961,25 @@ def launch_gui() -> int:
     total_var = tk.StringVar(value=str(MAX_TOTAL_DEFAULT))
     ttk.Entry(load_frame, textvariable=total_var, width=12).grid(row=0, column=1, sticky="w", padx=6)
 
-    ttk.Label(load_frame, text="Duration (s):").grid(row=0, column=2, sticky="w", padx=(12, 0))
+    ttk.Label(load_frame, text="Attempts:").grid(row=0, column=2, sticky="w", padx=(12, 0))
+    att_var = tk.StringVar(value="1")
+    ttk.Entry(load_frame, textvariable=att_var, width=8).grid(row=0, column=3, sticky="w", padx=6)
+
+    ttk.Label(load_frame, text="Duration (s):").grid(row=0, column=4, sticky="w", padx=(12, 0))
     dur_var = tk.StringVar(value=str(DEFAULT_DURATION))
-    ttk.Entry(load_frame, textvariable=dur_var, width=8).grid(row=0, column=3, sticky="w", padx=6)
+    ttk.Entry(load_frame, textvariable=dur_var, width=8).grid(row=0, column=5, sticky="w", padx=6)
 
-    ttk.Label(load_frame, text="Workers:").grid(row=0, column=4, sticky="w", padx=(12, 0))
+    ttk.Label(load_frame, text="Workers:").grid(row=1, column=0, sticky="w", pady=(6, 0))
     wk_var = tk.StringVar(value=str(DEFAULT_WORKERS))
-    ttk.Entry(load_frame, textvariable=wk_var, width=8).grid(row=0, column=5, sticky="w", padx=6)
+    ttk.Entry(load_frame, textvariable=wk_var, width=8).grid(row=1, column=1, sticky="w", padx=6, pady=(6, 0))
 
-    ttk.Label(load_frame, text="Max RPS:").grid(row=0, column=6, sticky="w", padx=(12, 0))
+    ttk.Label(load_frame, text="Max RPS:").grid(row=1, column=2, sticky="w", padx=(12, 0), pady=(6, 0))
     rps_var = tk.StringVar(value="2000")
-    ttk.Entry(load_frame, textvariable=rps_var, width=8).grid(row=0, column=7, sticky="w", padx=6)
+    ttk.Entry(load_frame, textvariable=rps_var, width=8).grid(row=1, column=3, sticky="w", padx=6, pady=(6, 0))
 
     esc_var = tk.BooleanVar(value=False)
     ttk.Checkbutton(load_frame, text="Escalate (100 -> 1000 -> 50000 -> ...)",
-                    variable=esc_var).grid(row=1, column=0, columnspan=4, sticky="w", pady=(6, 0))
+                    variable=esc_var).grid(row=1, column=4, columnspan=3, sticky="w", pady=(6, 0))
 
     log_frame = ttk.LabelFrame(root, text="Live", padding=10)
     log_frame.pack(fill="both", expand=True, padx=16, pady=6)
@@ -948,6 +1019,14 @@ def launch_gui() -> int:
             messagebox.showerror("Cinder 716", "Requests must be a number.")
             return
         try:
+            attempts = int(att_var.get().strip())
+        except ValueError:
+            messagebox.showerror("Cinder 716", "Attempts must be a number.")
+            return
+        if not (1 <= attempts <= MAX_ATTEMPTS_HARD):
+            messagebox.showerror("Cinder 716", f"Attempts must be 1-{MAX_ATTEMPTS_HARD}.")
+            return
+        try:
             duration = int(dur_var.get().strip())
         except ValueError:
             messagebox.showerror("Cinder 716", "Duration must be a number.")
@@ -963,6 +1042,13 @@ def launch_gui() -> int:
             messagebox.showerror("Cinder 716", "Max RPS must be a number.")
             return
 
+        if total * attempts > MAX_TOTAL_HARD:
+            messagebox.showerror(
+                "Cinder 716",
+                f"Total across attempts ({total * attempts}) exceeds {MAX_TOTAL_HARD}."
+            )
+            return
+
         selected = [s for s, v in svc_vars.items() if v.get()]
         if not selected:
             messagebox.showerror("Cinder 716", "Select at least one service.")
@@ -975,7 +1061,8 @@ def launch_gui() -> int:
             url = f"{service}://{target}:{port}"
 
         append_log(f"[prepare] service={service} target={target} port={port} "
-                   f"requests={total} duration={duration} workers={workers} rps={max_rps}")
+                   f"requests={total} x {attempts} duration={duration} "
+                   f"workers={workers} rps={max_rps}")
 
         confirm = messagebox.askyesno(
             "Cinder 716 — legal warning",
@@ -990,7 +1077,7 @@ def launch_gui() -> int:
 
         prog_win = tk.Toplevel(root)
         prog_win.title("Cinder 716 — running")
-        prog_win.geometry("720x440")
+        prog_win.geometry("720x460")
         prog_win.configure(bg="#0d1117")
 
         prog_text = tk.Text(prog_win, bg="#010409", fg="#e6edf3",
@@ -1002,7 +1089,7 @@ def launch_gui() -> int:
             prog_text.see("end")
             prog_text.update_idletasks()
 
-        prog_log(f"[start] {service} {target}:{port} — {total} requests")
+        prog_log(f"[start] {service} {target}:{port} — {total} x {attempts}")
 
         def run_async() -> None:
             try:
@@ -1015,50 +1102,56 @@ def launch_gui() -> int:
                         prog_log(f"[step] sent={r['total_sent']} ok={r['ok']} "
                                  f"err={r['err']} rps={r['rps_actual']}")
                     prog_log("Finished" if success else "Failed")
-                    add_history("gui_escalation", f"{service} {target}:{port} "
-                                                 f"steps={len(results)} success={success}")
+                    add_history("gui_escalation",
+                                f"{service} {target}:{port} "
+                                f"steps={len(results)} success={success}")
                     return
 
-                stats, before, after, dur = asyncio.run(
-                    run_attack(service, target, port, url, total, duration,
-                               workers, max_rps, DEFAULT_TIMEOUT)
+                successes = 0
+                last_report = None
+                for attempt in range(1, attempts + 1):
+                    prog_log(f"[attempt {attempt}/{attempts}]")
+                    stats, before, after, dur = asyncio.run(
+                        run_attack(service, target, port, url, total, duration,
+                                   workers, max_rps, DEFAULT_TIMEOUT)
+                    )
+                    diag = diagnose(service, target, port, before, after, stats)
+                    report = build_report(service, target, port, url, total,
+                                          stats, before, after, dur, diag)
+                    report["attempt"] = attempt
+                    report["attempts_total"] = attempts
+                    last_report = report
+                    prog_log(f"[result] sent={report['total_sent']} "
+                             f"ok={report['ok']} err={report['err']} "
+                             f"rps={report['rps_actual']} "
+                             f"p95={report['p95_ms']} ms")
+                    prog_log(f"[diagnostic] {diag['cause']}: {diag['explain']}")
+                    if report["dos_effect"]:
+                        prog_log(f"dos_effect reached at attempt {attempt}")
+                        break
+                    if report["total_sent"] >= total and report["ok"] > 0:
+                        successes += 1
+
+                if last_report is not None:
+                    try:
+                        with open(REPORT_FILE, "w", encoding="utf-8") as f:
+                            json.dump(last_report, f, indent=2)
+                    except Exception:
+                        pass
+
+                ok_flag = last_report is not None and (
+                    last_report["dos_effect"] or successes == attempts
+                )
+                prog_log("Finished" if ok_flag else "Failed")
+                add_history(
+                    "gui_attack",
+                    f"{service} {target}:{port} attempts={attempts} "
+                    f"successes={successes} success={ok_flag}",
+                    last_report or {}
                 )
             except Exception as e:
                 prog_log(f"[error] {type(e).__name__}: {e}")
                 prog_log("Failed")
-                return
-
-            diag = diagnose(service, target, port, before, after, stats)
-            report = build_report(service, target, port, url, total, stats,
-                                  before, after, dur, diag)
-            try:
-                with open(REPORT_FILE, "w", encoding="utf-8") as f:
-                    json.dump(report, f, indent=2)
-            except Exception:
-                pass
-
-            for line in stats.log[:200]:
-                prog_log(line)
-            if len(stats.log) > 200:
-                prog_log(f"... ({len(stats.log) - 200} more log lines)")
-
-            prog_log("")
-            prog_log(f"[result] sent={report['total_sent']} ok={report['ok']} "
-                     f"err={report['err']} rps={report['rps_actual']}")
-            prog_log(f"[result] p50={report['p50_ms']} ms p95={report['p95_ms']} ms "
-                     f"p99={report['p99_ms']} ms")
-            prog_log(f"[diagnostic] {diag['cause']}: {diag['explain']}")
-
-            if stats.errors:
-                prog_log("[errors]")
-                for name, count in sorted(stats.errors.items(), key=lambda x: -x[1]):
-                    prog_log(f"  {name}: {count}")
-
-            success = stats.sent >= total and (stats.ok > 0 or report["dos_effect"])
-            prog_log("Finished" if success else "Failed")
-
-            add_history("gui_attack", f"{service} {target}:{port} sent={stats.sent}",
-                        report)
 
         th = __import__("threading").Thread(target=run_async, daemon=True)
         th.start()
@@ -1090,9 +1183,9 @@ def run_cli(argv: List[str]) -> int:
     ap.add_argument("-i", "--ip")
     ap.add_argument("-d", "--dns")
     ap.add_argument("-u", "--url")
-    ap.add_argument("-p", "--port-short", type=int)
+    ap.add_argument("-p", "--port-short", type=str)
     ap.add_argument("-r", "--total-short", type=int)
-    ap.add_argument("-t", "--attempts", type=int)
+    ap.add_argument("-t", "--attempts", type=int, default=1)
     a = ap.parse_args(argv)
 
     clear_terminal()
@@ -1118,29 +1211,26 @@ def run_cli(argv: List[str]) -> int:
     p(render_history(20))
     p("")
 
-    # Resolution cible depuis -i / -d / -u
-    service = a.service
-    target = a.target
-    if a.ip:
-        target = a.ip
-        service = service or "ip"
-    if a.dns:
-        target = a.dns
-        service = service or "dns"
-    if a.url:
-        m = re.match(r"^https?://([^/:]+)(?::(\d+))?", a.url)
-        if m:
-            target = m.group(1)
-            if m.group(2) and not a.port:
-                a.port = int(m.group(2))
-            service = service or "http"
-        else:
-            p("Failed: invalid -u URL.")
-            return 1
+    if a.attempts < 1:
+        p("Failed: -t must be >= 1.")
+        return 1
+    if a.attempts > MAX_ATTEMPTS_HARD:
+        p(f"Failed: -t capped at {MAX_ATTEMPTS_HARD}.")
+        return 1
+
+    service, target, port, url = resolve_target_from_flags(a)
+
+    if port is None and service is not None:
+        port = DEFAULT_PORTS.get(service, 8000)
+
+    auto_flags = bool(
+        (a.ip or a.dns or a.url or a.port_short)
+        and (a.total or a.total_short)
+    )
 
     if a.escalate and service and target:
-        port = a.port or a.port_short or DEFAULT_PORTS.get(service, 8000)
-        url = f"http://{target}:{port}/" if service in ("ip", "http") else f"{service}://{target}:{port}"
+        url = url or (f"http://{target}:{port}/" if service in ("ip", "http")
+                      else f"{service}://{target}:{port}")
         duration = a.duration or DEFAULT_DURATION
         workers = a.workers or DEFAULT_WORKERS
         max_rps = a.max_rps or 2000
@@ -1152,13 +1242,16 @@ def run_cli(argv: List[str]) -> int:
                                     workers, max_rps, DEFAULT_TIMEOUT)
         return 0 if success else 1
 
-    mode = a.mode or ask_mode()
+    if auto_flags and a.mode is None:
+        mode = "automatic"
+    else:
+        mode = a.mode or ask_mode()
     add_history("mode_selected", mode)
 
     if mode == "automatic":
         service = service or "http"
         target = target or "127.0.0.1"
-        port = a.port or a.port_short or DEFAULT_PORTS.get(service, 8000)
+        port = port or DEFAULT_PORTS.get(service, 8000)
         total = a.total or a.total_short or MAX_TOTAL_DEFAULT
         duration = a.duration or DEFAULT_DURATION
         workers = a.workers or DEFAULT_WORKERS
@@ -1167,82 +1260,116 @@ def run_cli(argv: List[str]) -> int:
     else:
         service = service or ask_service()
         target = target or ask_target()
-        port = a.port or a.port_short or ask_port(service)
+        port = port or ask_port(service)
         total = a.total or a.total_short or ask_total()
         duration = a.duration or ask_duration()
         workers = a.workers or ask_workers()
         max_rps = a.max_rps or ask_max_rps()
 
-    url = f"http://{target}:{port}/" if service in ("ip", "http") else f"{service}://{target}:{port}"
+    if not url:
+        if service in ("ip", "http"):
+            url = f"http://{target}:{port}/"
+        else:
+            url = f"{service}://{target}:{port}"
+
+    total_all = total * a.attempts
+    if total_all > MAX_TOTAL_HARD:
+        p(f"Failed: total across attempts ({total_all}) exceeds "
+          f"MAX_TOTAL_HARD ({MAX_TOTAL_HARD}).")
+        return 1
 
     p("")
-    p(f"Service  : {service}")
-    p(f"Target   : {target}")
-    p(f"Port     : {port}")
-    p(f"URL      : {url}")
-    p(f"Requests : {total}")
-    p(f"Duration : {duration}s")
-    p(f"Workers  : {workers}")
-    p(f"Max RPS  : {max_rps}")
+    p(f"Service    : {service}")
+    p(f"Target     : {target}")
+    p(f"Port       : {port}")
+    p(f"URL        : {url}")
+    p(f"Requests   : {total} x {a.attempts} attempt(s) = {total_all}")
+    p(f"Duration   : {duration}s")
+    p(f"Workers    : {workers}")
+    p(f"Max RPS    : {max_rps}")
     p("")
 
-    add_history("configured", f"{service} {target}:{port} total={total} "
-                              f"duration={duration} workers={workers} rps={max_rps}")
+    add_history("configured",
+                f"{service} {target}:{port} total={total} attempts={a.attempts} "
+                f"duration={duration} workers={workers} rps={max_rps}")
 
-    if not (a.yes or ask_sure()):
+    if not (a.yes or auto_flags or ask_sure()):
         clear_terminal()
         p("Failed")
         add_history("cancelled_by_user", "confirmation refused")
         return 1
 
-    p("Launching...")
-    try:
-        stats, before, after, dur = asyncio.run(
-            run_attack(service, target, port, url, total, duration, workers,
-                       max_rps, DEFAULT_TIMEOUT)
-        )
-    except KeyboardInterrupt:
+    successes = 0
+    last_report = None
+    for attempt in range(1, a.attempts + 1):
         p("")
-        p("Failed")
-        p("Interrupted by user.")
-        add_history("interrupted", "")
-        return 1
-    except Exception as e:
+        p(f"[attempt {attempt}/{a.attempts}] launching {total} requests...")
+        try:
+            stats, before, after, dur = asyncio.run(
+                run_attack(service, target, port, url, total, duration,
+                           workers, max_rps, DEFAULT_TIMEOUT)
+            )
+        except KeyboardInterrupt:
+            p("")
+            p("Failed")
+            p("Interrupted by user.")
+            add_history("interrupted", f"attempt {attempt}")
+            return 1
+        except Exception as e:
+            p("")
+            p("Failed")
+            p(f"Fatal: {type(e).__name__}: {e}")
+            add_history("fatal", f"{type(e).__name__}: {e}")
+            return 1
+
+        sys.stdout.write("\n")
+        sys.stdout.flush()
+
+        diag = diagnose(service, target, port, before, after, stats)
+        report = build_report(service, target, port, url, total, stats, before,
+                              after, dur, diag)
+        report["attempt"] = attempt
+        report["attempts_total"] = a.attempts
+        last_report = report
+
+        p(json.dumps(report, indent=2))
+        print_errors(stats)
+
         p("")
-        p("Failed")
-        p(f"Fatal: {type(e).__name__}: {e}")
-        add_history("fatal", f"{type(e).__name__}: {e}")
-        return 1
+        p(f"Diagnostic  : {diag['cause']}")
+        p(f"Explain     : {diag['explain']}")
 
-    sys.stdout.write("\n")
-    sys.stdout.flush()
+        attempt_ok = stats.sent >= total and (stats.ok > 0 or report["dos_effect"])
+        if attempt_ok:
+            successes += 1
 
-    diag = diagnose(service, target, port, before, after, stats)
-    report = build_report(service, target, port, url, total, stats, before,
-                          after, dur, diag)
-
-    p(json.dumps(report, indent=2))
-    try:
-        with open(REPORT_FILE, "w", encoding="utf-8") as f:
-            json.dump(report, f, indent=2)
-    except Exception:
-        pass
-
-    print_errors(stats)
-
-    p("")
-    p(f"Diagnostic  : {diag['cause']}")
-    p(f"Explain     : {diag['explain']}")
+        if report["dos_effect"]:
+            p("")
+            p(f"dos_effect reached at attempt {attempt}.")
+            break
 
     p("")
     p("HISTORY (after):")
     p(render_history(40))
     p("")
 
-    success = stats.sent >= total and (stats.ok > 0 or report["dos_effect"])
-    add_history("attack_done", f"{service} {target}:{port} sent={stats.sent} "
-                               f"ok={stats.ok} err={stats.err} success={success}",
-                {"diagnostic": diag["cause"]})
+    if last_report is not None:
+        try:
+            with open(REPORT_FILE, "w", encoding="utf-8") as f:
+                json.dump(last_report, f, indent=2)
+        except Exception:
+            pass
+
+    success = successes > 0 and last_report is not None and (
+        last_report["dos_effect"] or successes == a.attempts
+    )
+    add_history(
+        "attack_done",
+        f"{service} {target}:{port} attempts={a.attempts} "
+        f"successes={successes} success={success}",
+        {"diagnostic": last_report["diagnostic"]["cause"] if last_report else None}
+    )
+    p(f"Attempts: {successes}/{a.attempts} successful")
     p("Finished" if success else "Failed")
     return 0 if success else 1
 
