@@ -1,17 +1,11 @@
 #!/usr/bin/env bash
 # language: bash, file: setup.sh
-# Cinder 716 — installation du venv, des dependances, de l'icone et du lanceur.
-# Cible autorisee uniquement.
+# Cinder 716 / Cryzex716 — menu d'installateurs.
 
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
-
-echo "============================================================"
-echo " CINDER 716 — INSTALLATION"
-echo "============================================================"
-echo ""
 
 if [ ! -x "$SCRIPT_DIR/setup.sh" ]; then
     if [ "$1" != "--force" ]; then
@@ -20,241 +14,307 @@ if [ ! -x "$SCRIPT_DIR/setup.sh" ]; then
         exit 1
     fi
 fi
-echo "[1/10] Permissions setup.sh : OK"
 
-if [ ! -f "$SCRIPT_DIR/Cinder716.py" ]; then
-    echo "Failed: Cinder716.py introuvable."
-    exit 1
-fi
-if [ ! -x "$SCRIPT_DIR/Cinder716.py" ]; then
-    chmod +x "$SCRIPT_DIR/Cinder716.py" 2>/dev/null || true
-fi
-echo "[2/10] Cinder716.py : OK"
+have() { command -v "$1" >/dev/null 2>&1; }
 
-if ! command -v python3 >/dev/null 2>&1; then
-    echo "Failed: python3 introuvable."
-    exit 1
-fi
-PY_VER="$(python3 --version 2>&1)"
-echo "[3/10] Python : $PY_VER"
-
-if ! python3 -c "import venv" >/dev/null 2>&1; then
-    echo "Failed: module venv absent. sudo apt install -y python3-venv"
-    exit 1
-fi
-echo "[3/10] Module venv : OK"
-
-if [ ! -f "$SCRIPT_DIR/requirements.txt" ]; then
-    echo "Failed: requirements.txt manquant."
-    exit 1
-fi
-echo "[4/10] requirements.txt : OK"
-
-if [ ! -d "$SCRIPT_DIR/venv" ]; then
-    echo "[5/10] Creation du venv..."
-    python3 -m venv "$SCRIPT_DIR/venv"
-else
-    echo "[5/10] venv deja present."
-fi
-
-# shellcheck disable=SC1091
-source "$SCRIPT_DIR/venv/bin/activate"
-
-python3 -m pip install --upgrade pip >/dev/null 2>&1 || true
-python3 -m pip install -r "$SCRIPT_DIR/requirements.txt"
-
-if ! python3 -c "import aiohttp" >/dev/null 2>&1; then
-    echo "Failed: aiohttp non installe apres pip install."
-    exit 1
-fi
-AIO_VER="$(python3 -c "import aiohttp; print(aiohttp.__version__)" 2>/dev/null || echo "?")"
-echo "[5/10] aiohttp $AIO_VER : OK"
-
-if [ -f "$SCRIPT_DIR/design.py" ]; then
-    if ! python3 -c "import PySide6" >/dev/null 2>&1; then
-        echo "Failed: PySide6 non installe apres pip install."
-        echo "  Essaie : python3 -m pip install PySide6"
-        exit 1
+ensure_venv() {
+    if [ ! -d "$SCRIPT_DIR/venv" ]; then
+        echo "  Creation du venv..."
+        python3 -m venv "$SCRIPT_DIR/venv"
     fi
-    PYSIDE_VER="$(python3 -c "import PySide6; print(PySide6.__version__)" 2>/dev/null || echo "?")"
-    echo "[6/10] PySide6 $PYSIDE_VER : OK"
-else
-    echo "[6/10] design.py absent — PySide6 non requis."
-fi
+    # shellcheck disable=SC1091
+    source "$SCRIPT_DIR/venv/bin/activate"
+}
 
-echo "[7/10] Recherche de l'icone..."
-ICON_PATH=""
-for cand in cinder.ico Cinder.ico cinder.png Cinder.png cinder.svg Cinder.svg; do
-    if [ -f "$SCRIPT_DIR/$cand" ]; then
-        ICON_PATH="$SCRIPT_DIR/$cand"
-        echo "  Icone : $ICON_PATH"
-        break
+pip_install() {
+    python3 -m pip install --upgrade pip >/dev/null 2>&1 || true
+    python3 -m pip install "$@"
+}
+
+find_icon() {
+    for cand in cinder.ico Cinder.ico cinder.png Cinder.png cinder.svg Cinder.svg; do
+        if [ -f "$SCRIPT_DIR/$cand" ]; then
+            echo "$SCRIPT_DIR/$cand"
+            return
+        fi
+    done
+    echo "utilities-terminal"
+}
+
+detect_term() {
+    if have gnome-terminal; then echo "gnome-terminal -- bash -c"
+    elif have xfce4-terminal; then echo "xfce4-terminal -e"
+    elif have konsole; then echo "konsole -e"
+    else echo "xterm -e"; fi
+}
+
+desktop_dir() {
+    local d="${HOME}/Desktop"
+    if [ -d "${HOME}/Bureau" ] && [ ! -d "${HOME}/Desktop" ]; then
+        d="${HOME}/Bureau"
     fi
-done
-if [ -z "$ICON_PATH" ]; then
-    echo "  Aucune icone dans $SCRIPT_DIR."
-    echo "  Fallback : utilities-terminal."
-    ICON_PATH="utilities-terminal"
-fi
-
-echo "[8/10] Entree de bureau..."
-
-TERM_CMD=""
-if command -v gnome-terminal >/dev/null 2>&1; then
-    TERM_CMD="gnome-terminal -- bash -c"
-elif command -v xfce4-terminal >/dev/null 2>&1; then
-    TERM_CMD="xfce4-terminal -e"
-elif command -v konsole >/dev/null 2>&1; then
-    TERM_CMD="konsole -e"
-else
-    TERM_CMD="xterm -e"
-fi
-echo "  Terminal : $TERM_CMD"
-
-DESKTOP_DIR="${HOME}/Desktop"
-if [ -d "${HOME}/Bureau" ] && [ ! -d "${HOME}/Desktop" ]; then
-    DESKTOP_DIR="${HOME}/Bureau"
-fi
-if command -v xdg-user-dir >/dev/null 2>&1; then
-    XDG_DESKTOP="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
-    if [ -n "$XDG_DESKTOP" ] && [ -d "$XDG_DESKTOP" ]; then
-        DESKTOP_DIR="$XDG_DESKTOP"
+    if have xdg-user-dir; then
+        local x
+        x="$(xdg-user-dir DESKTOP 2>/dev/null || true)"
+        if [ -n "$x" ] && [ -d "$x" ]; then d="$x"; fi
     fi
-fi
-mkdir -p "$DESKTOP_DIR"
+    echo "$d"
+}
 
-APPS_DIR="${HOME}/.local/share/applications"
-mkdir -p "$APPS_DIR"
-
-if [ -f "$SCRIPT_DIR/design.py" ]; then
-    DESIGN_FILE="$DESKTOP_DIR/Cinder716-Design.desktop"
-    DESIGN_CMD="cd '$SCRIPT_DIR' && source venv/bin/activate && python3 design.py; exec bash"
-    cat > "$DESIGN_FILE" <<EOF
+make_desktop() {
+    local name="$1" comment="$2" cmd="$3" icon="$4"
+    local ddir apps term file
+    ddir="$(desktop_dir)"
+    apps="${HOME}/.local/share/applications"
+    mkdir -p "$ddir" "$apps"
+    term="$(detect_term)"
+    file="$ddir/${name}.desktop"
+    cat > "$file" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Cinder 716 Design
-Comment=Cinder 716 — panneau graphique PySide6
-Exec=$TERM_CMD "$DESIGN_CMD"
+Name=$name
+Comment=$comment
+Exec=$term "$cmd"
 Path=$SCRIPT_DIR
-Icon=$ICON_PATH
+Icon=$icon
 Terminal=false
 Categories=Network;Security;
 StartupNotify=true
 EOF
-    chmod +x "$DESIGN_FILE" 2>/dev/null || true
-    if command -v gio >/dev/null 2>&1; then
-        gio set "$DESIGN_FILE" metadata::trusted true 2>/dev/null || true
+    chmod +x "$file" 2>/dev/null || true
+    if have gio; then gio set "$file" metadata::trusted true 2>/dev/null || true; fi
+    cp -f "$file" "$apps/${name}.desktop"
+    chmod +x "$apps/${name}.desktop" 2>/dev/null || true
+    echo "  Bureau : $file"
+}
+
+refresh_desktop() {
+    if have update-desktop-database; then
+        update-desktop-database "${HOME}/.local/share/applications" 2>/dev/null || true
     fi
-    cp -f "$DESIGN_FILE" "$APPS_DIR/Cinder716-Design.desktop"
-    chmod +x "$APPS_DIR/Cinder716-Design.desktop" 2>/dev/null || true
-    echo "  Design : $DESIGN_FILE"
-else
-    echo "  design.py absent — pas de .desktop design."
-fi
-
-CLI_FILE="$DESKTOP_DIR/Cinder716.desktop"
-CLI_CMD="cd '$SCRIPT_DIR' && source venv/bin/activate && python3 Cinder716.py --cli; exec bash"
-cat > "$CLI_FILE" <<EOF
-[Desktop Entry]
-Type=Application
-Name=Cinder 716
-Comment=Cinder 716 — banc de charge, mode terminal
-Exec=$TERM_CMD "$CLI_CMD"
-Path=$SCRIPT_DIR
-Icon=$ICON_PATH
-Terminal=false
-Categories=Network;Security;
-StartupNotify=true
-EOF
-chmod +x "$CLI_FILE" 2>/dev/null || true
-if command -v gio >/dev/null 2>&1; then
-    gio set "$CLI_FILE" metadata::trusted true 2>/dev/null || true
-fi
-cp -f "$CLI_FILE" "$APPS_DIR/Cinder716.desktop"
-chmod +x "$APPS_DIR/Cinder716.desktop" 2>/dev/null || true
-
-if command -v update-desktop-database >/dev/null 2>&1; then
-    update-desktop-database "$APPS_DIR" 2>/dev/null || true
-fi
-if command -v xfdesktop >/dev/null 2>&1; then
-    xfdesktop --reload 2>/dev/null || true
-fi
-
-echo "  Bureau : $CLI_FILE"
-echo "  Menu   : $APPS_DIR/Cinder716.desktop"
-
-echo "[9/10] Lanceur cinder716..."
-
-BIN_DIR="${HOME}/.local/bin"
-mkdir -p "$BIN_DIR"
-
-LAUNCHER_SRC="$SCRIPT_DIR/cinder716"
-LAUNCHER_DST="$BIN_DIR/cinder716"
-
-if [ -f "$LAUNCHER_SRC" ]; then
-    chmod +x "$LAUNCHER_SRC" 2>/dev/null || true
-    ln -sf "$LAUNCHER_SRC" "$LAUNCHER_DST"
-    echo "  Lien : $LAUNCHER_DST -> $LAUNCHER_SRC"
-else
-    echo "  cinder716 absent du depot — creation d'un lanceur minimal."
-    cat > "$LAUNCHER_DST" <<EOF
-#!/usr/bin/env bash
-set -e
-cd "$SCRIPT_DIR"
-if [ -f venv/bin/activate ]; then
-    source venv/bin/activate
-fi
-exec python3 Cinder716.py --cli "\$@"
-EOF
-    chmod +x "$LAUNCHER_DST" 2>/dev/null || true
-    echo "  Lanceur : $LAUNCHER_DST"
-fi
-
-case ":$PATH:" in
-    *":$BIN_DIR:"*) ;;
-    *)
-        echo "  Attention : $BIN_DIR n'est pas dans le PATH."
-        echo "  Ajoute : export PATH=\"\$HOME/.local/bin:\$PATH\" dans ~/.zshrc"
-        ;;
-esac
-
-echo "[10/10] Verification..."
-
-cd "$SCRIPT_DIR"
-if ! python3 -c "import ast; ast.parse(open('Cinder716.py').read())" >/dev/null 2>&1; then
-    echo "  Failed: Cinder716.py ne parse pas."
-    exit 1
-fi
-echo "  Cinder716.py : syntax OK"
-
-if [ -f "$SCRIPT_DIR/design.py" ]; then
-    if ! python3 -c "import ast; ast.parse(open('design.py').read())" >/dev/null 2>&1; then
-        echo "  Failed: design.py ne parse pas."
-        exit 1
+    if have xfdesktop; then
+        xfdesktop --reload 2>/dev/null || true
     fi
-    echo "  design.py : syntax OK"
-fi
+}
 
-if [ -f "$SCRIPT_DIR/test_environment.py" ]; then
-    if python3 "$SCRIPT_DIR/test_environment.py" >/dev/null 2>&1; then
-        echo "  test_environment.py : OK"
+link_launcher() {
+    local bin="${HOME}/.local/bin"
+    mkdir -p "$bin"
+    if [ -f "$SCRIPT_DIR/cinder716" ]; then
+        chmod +x "$SCRIPT_DIR/cinder716" 2>/dev/null || true
+        ln -sf "$SCRIPT_DIR/cinder716" "$bin/cinder716"
+        echo "  Lanceur : $bin/cinder716"
+    fi
+    case ":$PATH:" in
+        *":$bin:"*) ;;
+        *) echo "  Attention : $bin n'est pas dans le PATH." ;;
+    esac
+}
+
+# ---------------------------------------------------------------------------
+# 0 — Cinder 716
+# ---------------------------------------------------------------------------
+
+install_cinder716() {
+    echo ""
+    echo "=== [0] CINDER 716 — installation complete ==="
+
+    if ! have python3; then
+        echo "Failed: python3 introuvable."
+        return 1
+    fi
+    if ! python3 -c "import venv" >/dev/null 2>&1; then
+        echo "Failed: module venv absent. sudo apt install -y python3-venv"
+        return 1
+    fi
+
+    ensure_venv
+
+    if [ -f requirements.txt ]; then
+        pip_install -r requirements.txt
     else
-        echo "  test_environment.py : echec (lance-le a la main pour le detail)"
+        pip_install "aiohttp>=3.9.0"
     fi
+
+    if ! python3 -c "import aiohttp" >/dev/null 2>&1; then
+        echo "Failed: aiohttp non installe."
+        return 1
+    fi
+
+    chmod +x Cinder716.py 2>/dev/null || true
+    link_launcher
+
+    make_desktop "Cinder716" "Cinder 716 — banc de charge, mode terminal" \
+        "cd '$SCRIPT_DIR' && source venv/bin/activate && python3 Cinder716.py --cli; exec bash" \
+        "$(find_icon)"
+
+    if [ -f design.py ]; then
+        if ! python3 -c "import PySide6" >/dev/null 2>&1; then
+            pip_install "PySide6>=6.6.0" || true
+        fi
+        if python3 -c "import PySide6" >/dev/null 2>&1; then
+            make_desktop "Cinder716-Design" "Cinder 716 — panneau graphique PySide6" \
+                "cd '$SCRIPT_DIR' && source venv/bin/activate && python3 design.py; exec bash" \
+                "$(find_icon)"
+        else
+            echo "  PySide6 non installe — design.py non lie."
+        fi
+    fi
+
+    if [ -f test_environment.py ]; then
+        python3 test_environment.py || true
+    fi
+
+    refresh_desktop
+
+    echo ""
+    echo "OK. Cinder 716 installe."
+    echo "  CLI    : cinder716"
+    echo "  Design : cinder716 --design"
+}
+
+# ---------------------------------------------------------------------------
+# 1 — Cryzex716
+# ---------------------------------------------------------------------------
+
+install_cryzex716() {
+    echo ""
+    echo "=== [1] CRYZEX716 — installation ==="
+
+    local script=""
+    for cand in cryzex716.py Cryzex716.py; do
+        if [ -f "$SCRIPT_DIR/$cand" ]; then
+            script="$SCRIPT_DIR/$cand"
+            break
+        fi
+    done
+
+    if [ -z "$script" ]; then
+        echo "Failed: cryzex716.py introuvable dans $SCRIPT_DIR"
+        echo "  Depose ton script a la racine du depot sous le nom cryzex716.py"
+        return 1
+    fi
+
+    if ! have python3; then
+        echo "Failed: python3 introuvable."
+        return 1
+    fi
+    if ! python3 -c "import venv" >/dev/null 2>&1; then
+        echo "Failed: module venv absent. sudo apt install -y python3-venv"
+        return 1
+    fi
+
+    ensure_venv
+
+    if [ -f cryzex_requirements.txt ]; then
+        pip_install -r cryzex_requirements.txt
+    elif [ -f requirements.txt ]; then
+        pip_install -r requirements.txt
+    else
+        pip_install "aiohttp>=3.9.0"
+    fi
+
+    chmod +x "$script" 2>/dev/null || true
+
+    local base
+    base="$(basename "$script")"
+
+    make_desktop "Cryzex716" "Cryzex716 — banc DoS personnel" \
+        "cd '$SCRIPT_DIR' && source venv/bin/activate && python3 '$base'; exec bash" \
+        "$(find_icon)"
+
+    refresh_desktop
+
+    echo ""
+    echo "OK. Cryzex716 installe."
+    echo "  Script : $script"
+    echo "  Lance  : cd $SCRIPT_DIR && source venv/bin/activate && python3 $base"
+}
+
+# ---------------------------------------------------------------------------
+# 5 / 6
+# ---------------------------------------------------------------------------
+
+update_install() {
+    echo ""
+    echo "=== [5] Mise a jour ==="
+    if [ ! -d .git ]; then
+        echo "Failed: pas un depot git."
+        return 1
+    fi
+    git pull --ff-only || { echo "Failed: git pull."; return 1; }
+    ensure_venv
+    if [ -f requirements.txt ]; then pip_install -r requirements.txt; fi
+    link_launcher
+    echo "OK."
+}
+
+uninstall_all() {
+    echo ""
+    echo "=== [6] Desinstallation ==="
+    local ddir apps
+    ddir="$(desktop_dir)"
+    apps="${HOME}/.local/share/applications"
+    rm -f "$ddir/Cinder716.desktop" "$ddir/Cinder716-Design.desktop" "$ddir/Cryzex716.desktop"
+    rm -f "${HOME}/Desktop/Cinder716.desktop" "${HOME}/Desktop/Cinder716-Design.desktop" "${HOME}/Desktop/Cryzex716.desktop"
+    rm -f "${HOME}/Bureau/Cinder716.desktop" "${HOME}/Bureau/Cinder716-Design.desktop" "${HOME}/Bureau/Cryzex716.desktop"
+    rm -f "$apps/Cinder716.desktop" "$apps/Cinder716-Design.desktop" "$apps/Cryzex716.desktop"
+    rm -f "${HOME}/.local/bin/cinder716"
+    rm -f "${HOME}/cinder716_report.json" "${HOME}/cinder716_history.json"
+    rm -f "${HOME}/cryzex716_report.json" "${HOME}/cryzex716_history.json"
+    echo "  Bureau, menu et lanceur retires."
+    echo "  Pour retirer le dossier complet : rm -rf $SCRIPT_DIR"
+    refresh_desktop
+}
+
+# ---------------------------------------------------------------------------
+# Menu
+# ---------------------------------------------------------------------------
+
+show_menu() {
+    echo ""
+    echo "============================================================"
+    echo " CINDER 716 / CRYZEX716 — INSTALLATEURS"
+    echo "============================================================"
+    echo ""
+    echo "  0) Cinder 716"
+    echo "  1) Cryzex716"
+    echo "  5) Mettre a jour"
+    echo "  6) Desinstaller"
+    echo "  q) Quitter"
+    echo ""
+}
+
+main_menu() {
+    while true; do
+        show_menu
+        printf "Choix [0/1/5/6/q]: "
+        read -r choice
+        case "$choice" in
+            0) install_cinder716 ;;
+            1) install_cryzex716 ;;
+            5) update_install ;;
+            6) uninstall_all ;;
+            q|Q) echo "Quitter."; return 0 ;;
+            *) echo "Choix invalide." ;;
+        esac
+        echo ""
+        printf "Entree pour revenir au menu..."
+        read -r _ || true
+    done
+}
+
+if [ "$1" = "--cinder716" ]; then
+    install_cinder716
+    exit 0
+fi
+if [ "$1" = "--cryzex716" ]; then
+    install_cryzex716
+    exit 0
+fi
+if [ "$1" = "--uninstall" ]; then
+    uninstall_all
+    exit 0
 fi
 
-echo ""
-echo "============================================================"
-echo " INSTALLATION TERMINEE"
-echo "============================================================"
-echo ""
-echo "Lancement :"
-echo "  - Bureau (design)  : double-clic sur Cinder 716 Design"
-echo "  - Bureau (terminal): double-clic sur Cinder 716"
-echo "  - Terminal (CLI)   : cinder716 -i 127.0.0.1 -p 8000 -r 1000 --mode automatic --yes"
-echo "  - Terminal (design): cinder716 --design"
-echo "  - Verification     : python3 test_environment.py"
-echo ""
-echo "Si le bureau affiche 'fichier non verifie' (GNOME) :"
-echo "  gio set $CLI_FILE metadata::trusted true"
-echo ""
+main_menu
