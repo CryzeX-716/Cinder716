@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # language: Python 3, file: Cinder716.py
-# Cinder 716 — banc de charge multi-services, terminal + GUI.
+# Cinder 716 — banc de charge multi-services, mode terminal.
 # Cible autorisee uniquement. Reseau prive ou mandat ecrit.
 
 import argparse
@@ -23,18 +23,6 @@ try:
 except ImportError:
     HAS_AIOHTTP = False
 
-HAS_TK = False
-try:
-    import tkinter as tk
-    from tkinter import ttk, messagebox
-    HAS_TK = True
-except ImportError:
-    HAS_TK = False
-
-
-# ---------------------------------------------------------------------------
-# Constantes
-# ---------------------------------------------------------------------------
 
 BANNER = r"""
    ______ _           _            ______  _______
@@ -82,16 +70,11 @@ PROGRESS_INTERVAL = 0.5
 HERE = Path(__file__).resolve().parent
 HISTORY_FILE = HERE / "cinder716_history.json"
 REPORT_FILE = HERE / "cinder716_report.json"
-GUI_CONFIG_FILE = HERE / "cinder716_gui_config.json"
 ICON_CANDIDATES = ("cinder.ico", "Cinder.ico", "cinder.png", "Cinder.png",
                    "cinder.svg", "Cinder.svg")
 
 ESCALATION_STEPS = [100, 1000, 50000, 200000, 500000]
 
-
-# ---------------------------------------------------------------------------
-# Historique
-# ---------------------------------------------------------------------------
 
 def load_history() -> List[dict]:
     if not HISTORY_FILE.exists():
@@ -136,10 +119,6 @@ def render_history(limit: int = 40) -> str:
     return "\n".join(lines)
 
 
-# ---------------------------------------------------------------------------
-# Affichage
-# ---------------------------------------------------------------------------
-
 def draw_banner() -> None:
     print(BANNER)
     print(WARNING_TEXT)
@@ -152,10 +131,6 @@ def clear_terminal() -> None:
 def p(msg: str = "") -> None:
     print(msg)
 
-
-# ---------------------------------------------------------------------------
-# Icone
-# ---------------------------------------------------------------------------
 
 def find_icon() -> Optional[Path]:
     for name in ICON_CANDIDATES:
@@ -172,10 +147,6 @@ def icon_status() -> str:
     return f"Icon found: {icon}"
 
 
-# ---------------------------------------------------------------------------
-# Environnement et permissions
-# ---------------------------------------------------------------------------
-
 def check_environment() -> dict:
     info = {
         "python": sys.version.split()[0],
@@ -188,7 +159,6 @@ def check_environment() -> dict:
                     or (getattr(sys, "base_prefix", sys.prefix) != sys.prefix)),
         "aiohttp": HAS_AIOHTTP,
         "aiohttp_version": None,
-        "tk": HAS_TK,
         "cwd": str(Path.cwd()),
         "script_dir": str(HERE),
         "icon": icon_status(),
@@ -221,15 +191,10 @@ def print_environment(info: dict) -> None:
     p(f"  Executable : {info['executable']}")
     p(f"  In venv    : {info['in_venv']}")
     p(f"  aiohttp    : {info['aiohttp']} ({info['aiohttp_version'] or 'n/a'})")
-    p(f"  tkinter    : {info['tk']}")
     p(f"  Script dir : {info['script_dir']}")
     p(f"  Icon       : {info['icon']}")
     p("")
 
-
-# ---------------------------------------------------------------------------
-# Questions terminal (mode interactif)
-# ---------------------------------------------------------------------------
 
 def ask_service() -> str:
     p("Which service are you targeting? (ip, http, ssh, imap, dns, tcp, udp)")
@@ -360,10 +325,6 @@ def ask_mode() -> str:
         p("Invalid. automatic or manual.")
 
 
-# ---------------------------------------------------------------------------
-# Statistiques
-# ---------------------------------------------------------------------------
-
 @dataclass
 class Stats:
     total: int
@@ -410,10 +371,6 @@ def live_line(stats: Stats, start: float) -> str:
         f"| ok: {stats.ok:>9} | err: {stats.err:>9}"
     )
 
-
-# ---------------------------------------------------------------------------
-# Workers
-# ---------------------------------------------------------------------------
 
 async def http_worker(session: aiohttp.ClientSession, url: str, stats: Stats,
                       max_rps: int, start: float, timeout: float) -> None:
@@ -551,10 +508,6 @@ async def udp_worker(host: str, port: int, stats: Stats, max_rps: int,
         stats.lat.append(time.monotonic() - t0)
 
 
-# ---------------------------------------------------------------------------
-# Sondes
-# ---------------------------------------------------------------------------
-
 async def probe_http(session: aiohttp.ClientSession, url: str, timeout: float) -> dict:
     t0 = time.monotonic()
     try:
@@ -624,10 +577,6 @@ async def run_probe(service: str, host: str, port: int, url: str,
     return {"ok": False, "err": "UnknownService"}
 
 
-# ---------------------------------------------------------------------------
-# Diagnostic
-# ---------------------------------------------------------------------------
-
 def diagnose(service: str, host: str, port: int, before: dict, after: dict,
              stats: Stats) -> dict:
     d = {"service": service, "host": host, "port": port}
@@ -673,10 +622,6 @@ def diagnose(service: str, host: str, port: int, before: dict, after: dict,
     )
     return d
 
-
-# ---------------------------------------------------------------------------
-# Orchestration de l'attaque
-# ---------------------------------------------------------------------------
 
 async def run_attack(service: str, host: str, port: int, url: str,
                      total: int, duration: int, workers: int, max_rps: int,
@@ -777,10 +722,6 @@ def print_errors(stats: Stats) -> None:
         p(f"  {name}: {count}")
 
 
-# ---------------------------------------------------------------------------
-# Escalade (100 -> 1000 -> 50000 -> 200000 -> 500000)
-# ---------------------------------------------------------------------------
-
 def run_escalation(service: str, host: str, port: int, url: str,
                    duration: int, workers: int, max_rps: int,
                    timeout: float) -> Tuple[bool, List[dict]]:
@@ -808,10 +749,6 @@ def run_escalation(service: str, host: str, port: int, url: str,
     return False, results
 
 
-# ---------------------------------------------------------------------------
-# Resolution des flags
-# ---------------------------------------------------------------------------
-
 def resolve_target_from_flags(a) -> Tuple[Optional[str], Optional[str],
                                           Optional[int], Optional[str]]:
     service = a.service
@@ -834,7 +771,6 @@ def resolve_target_from_flags(a) -> Tuple[Optional[str], Optional[str],
                 port = int(m.group(2))
             service = service or "http"
 
-    # -p url : demander l'URL a l'utilisateur
     if isinstance(a.port_short, str) and a.port_short.lower() == "url":
         url = ask_url()
         m = re.match(r"^https?://([^/:]+)(?::(\d+))?", url)
@@ -851,321 +787,6 @@ def resolve_target_from_flags(a) -> Tuple[Optional[str], Optional[str],
 
     return service, target, port, url
 
-
-# ---------------------------------------------------------------------------
-# Interface graphique
-# ---------------------------------------------------------------------------
-
-def launch_gui() -> int:
-    if not HAS_TK:
-        p("Failed: tkinter indisponible. Installe python3-tk.")
-        return 1
-    if not HAS_AIOHTTP:
-        p("Failed: aiohttp indisponible. pip install -r requirements.txt")
-        return 1
-
-    try:
-        root = tk.Tk()
-    except Exception as e:
-        p(f"Failed: impossible d'ouvrir l'interface graphique ({e}).")
-        return 1
-
-    root.title("Cinder 716")
-    root.geometry("920x800")
-    root.configure(bg="#0d1117")
-
-    icon = find_icon()
-    if icon is not None and icon.suffix.lower() == ".ico":
-        try:
-            root.iconbitmap(str(icon))
-        except Exception:
-            pass
-
-    style = ttk.Style()
-    try:
-        style.theme_use("clam")
-    except Exception:
-        pass
-    style.configure("TFrame", background="#0d1117")
-    style.configure("TLabel", background="#0d1117", foreground="#e6edf3")
-    style.configure("TCheckbutton", background="#0d1117", foreground="#e6edf3")
-    style.configure("TButton", background="#21262d", foreground="#e6edf3")
-    style.configure("Header.TLabel", background="#0d1117", foreground="#f0883e",
-                    font=("TkFixedFont", 18, "bold"))
-
-    header = ttk.Label(root, text="CINDER 716", style="Header.TLabel")
-    header.pack(pady=(12, 4))
-
-    warn = tk.Label(
-        root,
-        text=("WARNING: this tool is for authorized targets only. "
-              "Attacking a machine, network or service you do not own "
-              "or have no written mandate for is illegal."),
-        bg="#0d1117", fg="#f85149", wraplength=880, justify="left",
-        font=("TkDefaultFont", 10, "bold"),
-    )
-    warn.pack(padx=16, pady=(0, 10), anchor="w")
-
-    icon_line = tk.Label(
-        root, text=icon_status(), bg="#0d1117", fg="#8b949e",
-        font=("TkFixedFont", 9), anchor="w"
-    )
-    icon_line.pack(fill="x", padx=16)
-
-    target_frame = ttk.LabelFrame(root, text="Target", padding=10)
-    target_frame.pack(fill="x", padx=16, pady=6)
-
-    ttk.Label(target_frame, text="Target (IP or hostname):").grid(row=0, column=0, sticky="w")
-    target_var = tk.StringVar()
-    ttk.Entry(target_frame, textvariable=target_var, width=40).grid(row=0, column=1, sticky="w", padx=6)
-
-    ttk.Label(target_frame, text="Port:").grid(row=0, column=2, sticky="w", padx=(12, 0))
-    port_var = tk.StringVar(value="8000")
-    ttk.Entry(target_frame, textvariable=port_var, width=8).grid(row=0, column=3, sticky="w", padx=6)
-
-    mode_frame = ttk.LabelFrame(root, text="Target type", padding=10)
-    mode_frame.pack(fill="x", padx=16, pady=6)
-
-    mode_url = tk.BooleanVar(value=True)
-    mode_net = tk.BooleanVar(value=False)
-    mode_dev = tk.BooleanVar(value=False)
-
-    def _exclusive(var: tk.BooleanVar) -> None:
-        for v in (mode_url, mode_net, mode_dev):
-            if v is not var:
-                v.set(False)
-
-    ttk.Checkbutton(mode_frame, text="URL", variable=mode_url,
-                    command=lambda: _exclusive(mode_url)).pack(side="left", padx=8)
-    ttk.Checkbutton(mode_frame, text="Network", variable=mode_net,
-                    command=lambda: _exclusive(mode_net)).pack(side="left", padx=8)
-    ttk.Checkbutton(mode_frame, text="Device", variable=mode_dev,
-                    command=lambda: _exclusive(mode_dev)).pack(side="left", padx=8)
-
-    svc_frame = ttk.LabelFrame(root, text="Services to attack", padding=10)
-    svc_frame.pack(fill="x", padx=16, pady=6)
-
-    svc_vars: Dict[str, tk.BooleanVar] = {}
-    cols = 4
-    for idx, name in enumerate(SERVICES):
-        v = tk.BooleanVar(value=(name in ("ip", "http")))
-        svc_vars[name] = v
-        ttk.Checkbutton(svc_frame, text=name, variable=v).grid(
-            row=idx // cols, column=idx % cols, sticky="w", padx=8, pady=2
-        )
-
-    load_frame = ttk.LabelFrame(root, text="Load", padding=10)
-    load_frame.pack(fill="x", padx=16, pady=6)
-
-    ttk.Label(load_frame, text="Requests:").grid(row=0, column=0, sticky="w")
-    total_var = tk.StringVar(value=str(MAX_TOTAL_DEFAULT))
-    ttk.Entry(load_frame, textvariable=total_var, width=12).grid(row=0, column=1, sticky="w", padx=6)
-
-    ttk.Label(load_frame, text="Attempts:").grid(row=0, column=2, sticky="w", padx=(12, 0))
-    att_var = tk.StringVar(value="1")
-    ttk.Entry(load_frame, textvariable=att_var, width=8).grid(row=0, column=3, sticky="w", padx=6)
-
-    ttk.Label(load_frame, text="Duration (s):").grid(row=0, column=4, sticky="w", padx=(12, 0))
-    dur_var = tk.StringVar(value=str(DEFAULT_DURATION))
-    ttk.Entry(load_frame, textvariable=dur_var, width=8).grid(row=0, column=5, sticky="w", padx=6)
-
-    ttk.Label(load_frame, text="Workers:").grid(row=1, column=0, sticky="w", pady=(6, 0))
-    wk_var = tk.StringVar(value=str(DEFAULT_WORKERS))
-    ttk.Entry(load_frame, textvariable=wk_var, width=8).grid(row=1, column=1, sticky="w", padx=6, pady=(6, 0))
-
-    ttk.Label(load_frame, text="Max RPS:").grid(row=1, column=2, sticky="w", padx=(12, 0), pady=(6, 0))
-    rps_var = tk.StringVar(value="2000")
-    ttk.Entry(load_frame, textvariable=rps_var, width=8).grid(row=1, column=3, sticky="w", padx=6, pady=(6, 0))
-
-    esc_var = tk.BooleanVar(value=False)
-    ttk.Checkbutton(load_frame, text="Escalate (100 -> 1000 -> 50000 -> ...)",
-                    variable=esc_var).grid(row=1, column=4, columnspan=3, sticky="w", pady=(6, 0))
-
-    log_frame = ttk.LabelFrame(root, text="Live", padding=10)
-    log_frame.pack(fill="both", expand=True, padx=16, pady=6)
-
-    log_text = tk.Text(log_frame, height=14, bg="#010409", fg="#e6edf3",
-                       insertbackground="#e6edf3", wrap="word",
-                       font=("TkFixedFont", 10))
-    log_text.pack(fill="both", expand=True)
-
-    def append_log(line: str) -> None:
-        log_text.insert("end", line + "\n")
-        log_text.see("end")
-
-    btn_frame = ttk.Frame(root, padding=10)
-    btn_frame.pack(fill="x", padx=16)
-
-    def on_cancel() -> None:
-        append_log("[cancel] cancelled by user")
-        root.destroy()
-
-    def on_execute() -> None:
-        target = target_var.get().strip()
-        if not target:
-            messagebox.showerror("Cinder 716", "Target is required.")
-            return
-        try:
-            port = int(port_var.get().strip())
-        except ValueError:
-            messagebox.showerror("Cinder 716", "Port must be a number.")
-            return
-        if not (1 <= port <= 65535):
-            messagebox.showerror("Cinder 716", "Port must be 1-65535.")
-            return
-        try:
-            total = int(total_var.get().strip())
-        except ValueError:
-            messagebox.showerror("Cinder 716", "Requests must be a number.")
-            return
-        try:
-            attempts = int(att_var.get().strip())
-        except ValueError:
-            messagebox.showerror("Cinder 716", "Attempts must be a number.")
-            return
-        if not (1 <= attempts <= MAX_ATTEMPTS_HARD):
-            messagebox.showerror("Cinder 716", f"Attempts must be 1-{MAX_ATTEMPTS_HARD}.")
-            return
-        try:
-            duration = int(dur_var.get().strip())
-        except ValueError:
-            messagebox.showerror("Cinder 716", "Duration must be a number.")
-            return
-        try:
-            workers = int(wk_var.get().strip())
-        except ValueError:
-            messagebox.showerror("Cinder 716", "Workers must be a number.")
-            return
-        try:
-            max_rps = int(rps_var.get().strip())
-        except ValueError:
-            messagebox.showerror("Cinder 716", "Max RPS must be a number.")
-            return
-
-        if total * attempts > MAX_TOTAL_HARD:
-            messagebox.showerror(
-                "Cinder 716",
-                f"Total across attempts ({total * attempts}) exceeds {MAX_TOTAL_HARD}."
-            )
-            return
-
-        selected = [s for s, v in svc_vars.items() if v.get()]
-        if not selected:
-            messagebox.showerror("Cinder 716", "Select at least one service.")
-            return
-
-        service = selected[0]
-        if service in ("ip", "http"):
-            url = f"http://{target}:{port}/"
-        else:
-            url = f"{service}://{target}:{port}"
-
-        append_log(f"[prepare] service={service} target={target} port={port} "
-                   f"requests={total} x {attempts} duration={duration} "
-                   f"workers={workers} rps={max_rps}")
-
-        confirm = messagebox.askyesno(
-            "Cinder 716 — legal warning",
-            ("This will launch a DoS benchmark against the target.\n\n"
-             "Attacking a machine, network or service you do not own, or "
-             "have no written mandate for, is illegal.\n\n"
-             "Do you confirm and launch?")
-        )
-        if not confirm:
-            append_log("[cancelled] user said NO")
-            return
-
-        prog_win = tk.Toplevel(root)
-        prog_win.title("Cinder 716 — running")
-        prog_win.geometry("720x460")
-        prog_win.configure(bg="#0d1117")
-
-        prog_text = tk.Text(prog_win, bg="#010409", fg="#e6edf3",
-                            font=("TkFixedFont", 10), wrap="word")
-        prog_text.pack(fill="both", expand=True, padx=10, pady=10)
-
-        def prog_log(msg: str) -> None:
-            prog_text.insert("end", msg + "\n")
-            prog_text.see("end")
-            prog_text.update_idletasks()
-
-        prog_log(f"[start] {service} {target}:{port} — {total} x {attempts}")
-
-        def run_async() -> None:
-            try:
-                if esc_var.get():
-                    success, results = run_escalation(
-                        service, target, port, url, duration, workers,
-                        max_rps, DEFAULT_TIMEOUT
-                    )
-                    for r in results:
-                        prog_log(f"[step] sent={r['total_sent']} ok={r['ok']} "
-                                 f"err={r['err']} rps={r['rps_actual']}")
-                    prog_log("Finished" if success else "Failed")
-                    add_history("gui_escalation",
-                                f"{service} {target}:{port} "
-                                f"steps={len(results)} success={success}")
-                    return
-
-                successes = 0
-                last_report = None
-                for attempt in range(1, attempts + 1):
-                    prog_log(f"[attempt {attempt}/{attempts}]")
-                    stats, before, after, dur = asyncio.run(
-                        run_attack(service, target, port, url, total, duration,
-                                   workers, max_rps, DEFAULT_TIMEOUT)
-                    )
-                    diag = diagnose(service, target, port, before, after, stats)
-                    report = build_report(service, target, port, url, total,
-                                          stats, before, after, dur, diag)
-                    report["attempt"] = attempt
-                    report["attempts_total"] = attempts
-                    last_report = report
-                    prog_log(f"[result] sent={report['total_sent']} "
-                             f"ok={report['ok']} err={report['err']} "
-                             f"rps={report['rps_actual']} "
-                             f"p95={report['p95_ms']} ms")
-                    prog_log(f"[diagnostic] {diag['cause']}: {diag['explain']}")
-                    if report["dos_effect"]:
-                        prog_log(f"dos_effect reached at attempt {attempt}")
-                        break
-                    if report["total_sent"] >= total and report["ok"] > 0:
-                        successes += 1
-
-                if last_report is not None:
-                    try:
-                        with open(REPORT_FILE, "w", encoding="utf-8") as f:
-                            json.dump(last_report, f, indent=2)
-                    except Exception:
-                        pass
-
-                ok_flag = last_report is not None and (
-                    last_report["dos_effect"] or successes == attempts
-                )
-                prog_log("Finished" if ok_flag else "Failed")
-                add_history(
-                    "gui_attack",
-                    f"{service} {target}:{port} attempts={attempts} "
-                    f"successes={successes} success={ok_flag}",
-                    last_report or {}
-                )
-            except Exception as e:
-                prog_log(f"[error] {type(e).__name__}: {e}")
-                prog_log("Failed")
-
-        th = __import__("threading").Thread(target=run_async, daemon=True)
-        th.start()
-
-    ttk.Button(btn_frame, text="Cancel", command=on_cancel).pack(side="left")
-    ttk.Button(btn_frame, text="Execute", command=on_execute).pack(side="right")
-
-    root.mainloop()
-    return 0
-
-
-# ---------------------------------------------------------------------------
-# Mode terminal
-# ---------------------------------------------------------------------------
 
 def run_cli(argv: List[str]) -> int:
     ap = argparse.ArgumentParser(add_help=True)
@@ -1374,20 +995,10 @@ def run_cli(argv: List[str]) -> int:
     return 0 if success else 1
 
 
-# ---------------------------------------------------------------------------
-# Point d'entree
-# ---------------------------------------------------------------------------
-
 def main() -> int:
     argv = sys.argv[1:]
     if "--cli" in argv:
         return run_cli(argv)
-    if "--gui" in argv:
-        return launch_gui()
-    if HAS_TK and os.environ.get("DISPLAY") and not any(
-        a.startswith("-") for a in argv
-    ):
-        return launch_gui()
     return run_cli(argv)
 
 
