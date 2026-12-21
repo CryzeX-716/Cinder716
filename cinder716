@@ -1,12 +1,43 @@
 #!/usr/bin/env bash
+# language: bash, file: cinder716
+# Lanceur de Cinder 716.
+#   cinder716 [flags]           -> Cinder716.py --cli
+#   cinder716 --design [flags]  -> design.py
+#   cinder716 --gui [flags]     -> Cinder716.py --gui
+
 set -e
+
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR"
+
 if [ -f venv/bin/activate ]; then
+    # shellcheck disable=SC1091
     source venv/bin/activate
 fi
-if [ "$1" = "--design" ]; then
-    shift
-    exec python3 cinder-design.py "$@"
+
+if [ ! -f Cinder716.py ]; then
+    echo "Failed: Cinder716.py introuvable dans $SCRIPT_DIR"
+    exit 1
 fi
-exec python3 Cinder716.py --cli "$@"
+
+case "$1" in
+    --design)
+        shift
+        if [ ! -f design.py ]; then
+            echo "Failed: design.py introuvable dans $SCRIPT_DIR"
+            exit 1
+        fi
+        exec python3 design.py "$@"
+        ;;
+    --gui)
+        shift
+        exec python3 Cinder716.py --gui "$@"
+        ;;
+    --cli)
+        shift
+        exec python3 Cinder716.py --cli "$@"
+        ;;
+    *)
+        exec python3 Cinder716.py --cli "$@"
+        ;;
+esac
